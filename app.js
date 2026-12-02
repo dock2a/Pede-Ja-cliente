@@ -4,6 +4,7 @@ import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword,
   signInWithEmailAndPassword, signOut, sendPasswordResetEmail, sendEmailVerification,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { FOTOS } from "./fotos.js";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection,
   query, where, onSnapshot, serverTimestamp,
@@ -42,6 +43,18 @@ const km = (a, b) => {
   return 2 * R * Math.asin(Math.sqrt(h));
 };
 const hasLoc = (o) => o && Number.isFinite(Number(o.lat)) && Number.isFinite(Number(o.lng)) && o.lat !== null && o.lng !== null && o.lat !== "";
+
+
+const _st = document.createElement("style");
+_st.textContent = `.hero-win{margin-top:16px;border-radius:26px;overflow:hidden;height:210px;position:relative}
+.hero-trk{display:flex;height:100%;transition:transform .7s ease}
+.hs{flex:none;width:100%;height:100%;position:relative;overflow:hidden}
+.hs img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hart{position:absolute;right:-6px;top:16px;width:190px;height:150px}.hart svg{width:100%;height:100%}
+.hov{position:absolute;left:0;right:0;bottom:0;padding:40px 18px 16px;background:linear-gradient(transparent,rgba(16,24,40,.8));color:#fff;display:flex;flex-direction:column;gap:2px}
+.hov b{font-family:'Unbounded',sans-serif;font-weight:700;font-size:19px;letter-spacing:-.6px}.hov span{font-size:12px;font-weight:500;opacity:.92}`;
+document.head.appendChild(_st);
+document.addEventListener("error", (e) => { if (e.target && e.target.dataset && e.target.dataset.fb) e.target.remove(); }, true);
 
 // ---------- desenhos ----------
 const LOGO = (n = 38) => `<svg viewBox="0 0 120 120" width="${n}" height="${n}" aria-hidden="true"><circle cx="60" cy="60" r="60" fill="#FF4438"/><g fill="none" stroke="#FFF4E8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"><polyline points="36,38 56,60 36,82" opacity="0.5"/><polyline points="62,38 82,60 62,82"/></g></svg>`;
@@ -97,7 +110,7 @@ const S = {
   view: "inicio", filtro: "", cat: "", busca: "", slide: 0, lojas: [], pedidos: [], unsubs: [],
   lojaId: null, produtos: [], unsubLoja: null, reorder: false,
   prodId: null, qtdProd: 1, sacolaTela: false, pagto: "Dinheiro", pedidoId: null,
-  cart: { rid: "", nome: "", itens: [] }, motoVisto: false, bannerKey: "",
+  cart: { rid: "", nome: "", itens: [] }, motoVisto: false, bannerKey: "", hslide: 0,
 };
 try { const c = JSON.parse(localStorage.getItem("pj_cart") || "null"); if (c && Array.isArray(c.itens)) S.cart = c; } catch (e) {}
 const salvaCart = () => { try { localStorage.setItem("pj_cart", JSON.stringify(S.cart)); } catch (e) {} };
@@ -269,6 +282,8 @@ function viewInicioBase() {
     <button class="sacola-ic" data-act="ver-sacola" aria-label="Abrir sacola">${ICON.bag}${n ? `<span class="badge">${n}</span>` : ""}</button></div>
   <div class="hero-t">Tá com fome?<br>Pede <span>Já</span>!</div>
   <div class="busca">${ICON.search}<input id="busca" type="search" placeholder="Buscar restaurante ou prato" value="${esc(S.busca)}" autocomplete="off"></div>
+  <div class="hero-win"><div class="hero-trk" id="htrk" style="transform:translateX(-${S.hslide * 100}%)">${FOTOS.map((f) => `<div class="hs" style="background:${esc(f.bg || "#FF4438")}">${f.art ? `<span class="hart">${f.art.startsWith("<") ? f.art : USE(f.art)}</span>` : `<span class="hart">${SVG_PRATO}</span>`}${f.src ? `<img src="${esc(f.src)}" alt="" data-fb="1">` : ""}<div class="hov"><b>${esc(f.t)}</b>${f.s ? `<span>${esc(f.s)}</span>` : ""}</div></div>`).join("")}</div></div>
+  <div class="dots" id="hdots">${FOTOS.map((_, i) => `<i class="${i === S.hslide ? "on" : ""}" data-act="hslide" data-i="${i}"></i>`).join("")}</div>
   <div id="banner"></div>
   <button class="sacola" data-act="sacola">${SVG_BAG}<span>Sacola Pronta</span></button>
   <div class="filtros" id="filtros"></div>
@@ -327,8 +342,7 @@ function pintaInicio() {
   } else lista.sort((a, b) => (b.aberto ? 1 : 0) - (a.aberto ? 1 : 0) || String(a.nome).localeCompare(String(b.nome), "pt-BR"));
   document.getElementById("lojas-t").textContent = titulo;
   document.getElementById("lista").innerHTML = lista.length ? lista.map((l) => cardLoja(l, l._d ?? distOf(l))).join("") : `<div class="empty">${vazio}</div>`;
-}
-function cardLoja(l, d) {
+}function cardLoja(l, d) {
   const promo = l.promocao ? `<span class="tag pr">🔥 ${esc(typeof l.promocao === "string" ? l.promocao : "Promoção agora")}</span>` : "";
   const dist = d != null ? `<span class="tag km">${d < 1 ? "menos de 1 km" : d.toFixed(1).replace(".", ",") + " km"}</span>` : "";
   return `<button class="loja ${l.aberto ? "" : "fech"}" data-act="loja" data-id="${esc(l.id)}">
@@ -572,6 +586,7 @@ const ações = {
   },
   filtro: (t) => { S.filtro = S.filtro === t.dataset.f ? "" : t.dataset.f; pintaInicio(); },
   cat: (t) => { S.cat = S.cat === t.dataset.k ? "" : t.dataset.k; pintaInicio(); },
+  hslide: (t) => { S.hslide = Number(t.dataset.i) || 0; aplicaHero(); },
   slide: (t) => { S.slide = Number(t.dataset.i) || 0; aplicaSlide(); },
   loja: (t) => abrirLoja(t.dataset.id),
   voltar: () => {
@@ -591,107 +606,4 @@ const ações = {
     if (!S.cart.itens.length) return toast("Sua sacola está vazia. Escolha uma loja e adicione itens.");
     S.sacolaTela = true; render(); window.scrollTo(0, 0);
   },
-  prod: (t) => { S.prodId = t.dataset.id; S.qtdProd = 1; render(); window.scrollTo(0, 0); },
-  pmais: () => { S.qtdProd = Math.min(99, S.qtdProd + 1); attQtd(); },
-  pmenos: () => { S.qtdProd = Math.max(1, S.qtdProd - 1); attQtd(); },
-  padd: () => {
-    const l = lojaPorId(S.lojaId), p = pAtual(); if (!l || !p) return;
-    if (S.cart.rid && S.cart.rid !== l.id && S.cart.itens.length && !confirm(`Sua sacola tem itens de ${S.cart.nome}. Esvaziar e começar uma nova com ${l.nome}?`)) return;
-    addItem(p, l, S.qtdProd); S.prodId = null; render(); window.scrollTo(0, 0); toast("Adicionado à sacola.");
-  },
-  pagto: (t) => {
-    S.pagto = t.dataset.v; const h = document.getElementById("pagto-in"); if (h) h.value = S.pagto;
-    document.querySelectorAll(".pg").forEach((b) => b.classList.toggle("on", b.dataset.v === S.pagto));
-  },
-  pedido: (t) => { S.pedidoId = t.dataset.id; render(); window.scrollTo(0, 0); },
-  mais: (t) => { const i = S.cart.itens.find((x) => x.id === t.dataset.id); if (i) { i.qtd++; salvaCart(); attSacola(); } },
-  menos: (t) => {
-    const i = S.cart.itens.find((x) => x.id === t.dataset.id); if (!i) return;
-    i.qtd--; if (i.qtd <= 0) S.cart.itens = S.cart.itens.filter((x) => x !== i);
-    salvaCart(); attSacola();
-  },
-};
-document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-act]"); if (!t) return;
-  const f = ações[t.dataset.act]; if (f) f(t, e);
-});
-document.addEventListener("input", (e) => {
-  if (e.target && e.target.id === "busca") { S.busca = e.target.value; pintaInicio(); }
-});
-function aplicaSlide() {
-  const trk = document.getElementById("trk"); if (!trk) return;
-  trk.style.transform = `translateX(-${S.slide * 100}%)`;
-  document.querySelectorAll("#dots i").forEach((d, i) => d.classList.toggle("on", i === S.slide));
-}
-
-function dadosLocal(d) {
-  const out = { endereco: (d.endereco || "").trim() };
-  if (S.loc) { out.lat = S.loc.lat; out.lng = S.loc.lng; }
-  return out;
-}
-document.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const f = e.target, d = Object.fromEntries(new FormData(f));
-  const btn = f.querySelector("button[type=submit]") || document.querySelector(`button[form="${f.id}"]`);
-  const trava = (v) => { if (btn) btn.disabled = v; };
-  if (f.id === "f-entrar") {
-    trava(true); S.erro = ""; S.draft = { ...S.draft, email: d.email };
-    try { await signInWithEmailAndPassword(auth, d.email.trim(), d.senha); }
-    catch (er) { S.erro = erroMsg(er); viewAuth(); }
-  } else if (f.id === "f-cadastro" || f.id === "f-completar") {
-    S.draft = { ...S.draft, usuario: d.usuario, email: d.email, endereco: d.endereco, telefone: d.telefone };
-    const usuario = (d.usuario || "").trim();
-    if (usuario.length < 3) { S.erro = "O nome de usuário precisa ter pelo menos 3 letras."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
-    if (nomeProibido(usuario)) { S.erro = "Esse nome não é permitido. Escolha outro, sem palavrões, ofensas ou conteúdo impróprio."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
-    if (!S.loc && !(d.endereco || "").trim()) { S.erro = "Informe sua localização: toque em “Usar minha localização” ou digite seu endereço/bairro."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
-    if (!telefoneOk(d.telefone)) { S.erro = "Digite um telefone válido, com DDD. Ex.: (11) 91234-5678."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
-    trava(true); S.erro = "";
-    const perfil = { usuario, telefone: d.telefone.trim(), telefoneConfirmado: false, ...dadosLocal(d) };
-    if (f.id === "f-cadastro") {
-      S.pendingPerfil = perfil;
-      try {
-        await createUserWithEmailAndPassword(auth, d.email.trim(), d.senha);
-        try { await sendEmailVerification(auth.currentUser); } catch (e) { console.error(e); }
-      } catch (er) { S.pendingPerfil = null; S.erro = erroMsg(er); viewAuth(); }
-    } else {
-      try {
-        await setDoc(doc(db, "users", S.user.uid), { ...perfil, email: S.user.email || "", createdAt: serverTimestamp() });
-        S.perfil = (await getDoc(doc(db, "users", S.user.uid))).data(); S.needPerfil = false; ligar(S.user.uid); render();
-      } catch (er) { trava(false); S.erro = "Não consegui salvar. Tente de novo."; viewCompletar(); }
-    }
-  } else if (f.id === "f-perfil") {
-    const usuario = (d.usuario || "").trim();
-    if (usuario.length < 3 || nomeProibido(usuario)) { S.erro = usuario.length < 3 ? "O nome de usuário precisa ter pelo menos 3 letras." : "Esse nome não é permitido. Escolha outro."; return refresh(true); }
-    if (d.telefone && !telefoneOk(d.telefone)) { S.erro = "Digite um telefone válido, com DDD."; return refresh(true); }
-    trava(true); S.erro = "";
-    const novo = { usuario, telefone: (d.telefone || "").trim(), ...dadosLocal(d) };
-    try { await updateDoc(doc(db, "users", S.user.uid), novo); S.perfil = { ...S.perfil, ...novo }; S.locMsg = ""; toast("Perfil salvo."); refresh(true); }
-    catch (er) { console.error(er); toast("Não consegui salvar."); trava(false); }
-  } else if (f.id === "f-pedido") {
-    const l = lojaPorId(S.cart.rid);
-    if (!l || !l.aberto || !S.cart.itens.length) return toast("Essa loja não está recebendo pedidos agora.");
-    if (!telefoneOk(d.telefone)) return toast("Digite um telefone válido, com DDD.");
-    trava(true);
-    const sub = subtotal(), taxa = taxaDe(l);
-    const itens = S.cart.itens.map((i) => ({ produtoId: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco }));
-    try {
-      const ref = await addDoc(collection(db, "orders"), {
-        restaurantId: l.id, clienteId: S.user.uid, clienteNome: S.perfil.usuario, clienteTelefone: d.telefone.trim(),
-        endereco: d.endereco.trim(), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa,
-        pagamento: d.pagamento, obs: (d.obs || "").trim(), status: "novo", createdAt: serverTimestamp(),
-      });
-      updateDoc(doc(db, "users", S.user.uid), { telefone: d.telefone.trim(), endereco: d.endereco.trim() }).then(() => { S.perfil.telefone = d.telefone.trim(); S.perfil.endereco = d.endereco.trim(); }).catch(() => {});
-      S.cart = { rid: "", nome: "", itens: [] }; salvaCart(); fechaLoja(); S.view = "pedidos"; S.pedidoId = ref.id; render(); window.scrollTo(0, 0);
-      toast("Pedido enviado! A loja já recebeu.");
-    } catch (er) { console.error(er); trava(false); toast("Não consegui enviar o pedido. Tente de novo."); }
-  }
-});
-
-setInterval(() => { if (S.fase === "app" && S.user && S.perfil && S.view === "pedidos" && !S.lojaId && !S.pedidoId) refresh(true); }, 30000);
-setInterval(() => {
-  const n = Number((document.getElementById("promos") || {}).dataset?.n || 0);
-  if (S.fase === "app" && !S.lojaId && S.view === "inicio" && n > 1) { S.slide = (S.slide + 1) % n; aplicaSlide(); }
-}, 4500);
-render();
-setTimeout(() => { if (S.fase === "intro" && !timers.length) abertura(); }, 0);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  prod: (t) => { S.prodId = t.da
