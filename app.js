@@ -342,7 +342,8 @@ function pintaInicio() {
   } else lista.sort((a, b) => (b.aberto ? 1 : 0) - (a.aberto ? 1 : 0) || String(a.nome).localeCompare(String(b.nome), "pt-BR"));
   document.getElementById("lojas-t").textContent = titulo;
   document.getElementById("lista").innerHTML = lista.length ? lista.map((l) => cardLoja(l, l._d ?? distOf(l))).join("") : `<div class="empty">${vazio}</div>`;
-}function cardLoja(l, d) {
+}
+function cardLoja(l, d) {
   const promo = l.promocao ? `<span class="tag pr">🔥 ${esc(typeof l.promocao === "string" ? l.promocao : "Promoção agora")}</span>` : "";
   const dist = d != null ? `<span class="tag km">${d < 1 ? "menos de 1 km" : d.toFixed(1).replace(".", ",") + " km"}</span>` : "";
   return `<button class="loja ${l.aberto ? "" : "fech"}" data-act="loja" data-id="${esc(l.id)}">
@@ -606,4 +607,113 @@ const ações = {
     if (!S.cart.itens.length) return toast("Sua sacola está vazia. Escolha uma loja e adicione itens.");
     S.sacolaTela = true; render(); window.scrollTo(0, 0);
   },
-  prod: (t) => { S.prodId = t.da
+  prod: (t) => { S.prodId = t.dataset.id; S.qtdProd = 1; render(); window.scrollTo(0, 0); },
+  pmais: () => { S.qtdProd = Math.min(99, S.qtdProd + 1); attQtd(); },
+  pmenos: () => { S.qtdProd = Math.max(1, S.qtdProd - 1); attQtd(); },
+  padd: () => {
+    const l = lojaPorId(S.lojaId), p = pAtual(); if (!l || !p) return;
+    if (S.cart.rid && S.cart.rid !== l.id && S.cart.itens.length && !confirm(`Sua sacola tem itens de ${S.cart.nome}. Esvaziar e começar uma nova com ${l.nome}?`)) return;
+    addItem(p, l, S.qtdProd); S.prodId = null; render(); window.scrollTo(0, 0); toast("Adicionado à sacola.");
+  },
+  pagto: (t) => {
+    S.pagto = t.dataset.v; const h = document.getElementById("pagto-in"); if (h) h.value = S.pagto;
+    document.querySelectorAll(".pg").forEach((b) => b.classList.toggle("on", b.dataset.v === S.pagto));
+  },
+  pedido: (t) => { S.pedidoId = t.dataset.id; render(); window.scrollTo(0, 0); },
+  mais: (t) => { const i = S.cart.itens.find((x) => x.id === t.dataset.id); if (i) { i.qtd++; salvaCart(); attSacola(); } },
+  menos: (t) => {
+    const i = S.cart.itens.find((x) => x.id === t.dataset.id); if (!i) return;
+    i.qtd--; if (i.qtd <= 0) S.cart.itens = S.cart.itens.filter((x) => x !== i);
+    salvaCart(); attSacola();
+  },
+};
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-act]"); if (!t) return;
+  const f = ações[t.dataset.act]; if (f) f(t, e);
+});
+document.addEventListener("input", (e) => {
+  if (e.target && e.target.id === "busca") { S.busca = e.target.value; pintaInicio(); }
+});
+function aplicaHero() {
+  const trk = document.getElementById("htrk"); if (!trk) return;
+  trk.style.transform = `translateX(-${S.hslide * 100}%)`;
+  document.querySelectorAll("#hdots i").forEach((d, i) => d.classList.toggle("on", i === S.hslide));
+}
+function aplicaSlide() {
+  const trk = document.getElementById("trk"); if (!trk) return;
+  trk.style.transform = `translateX(-${S.slide * 100}%)`;
+  document.querySelectorAll("#dots i").forEach((d, i) => d.classList.toggle("on", i === S.slide));
+}
+
+function dadosLocal(d) {
+  const out = { endereco: (d.endereco || "").trim() };
+  if (S.loc) { out.lat = S.loc.lat; out.lng = S.loc.lng; }
+  return out;
+}
+document.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target, d = Object.fromEntries(new FormData(f));
+  const btn = f.querySelector("button[type=submit]") || document.querySelector(`button[form="${f.id}"]`);
+  const trava = (v) => { if (btn) btn.disabled = v; };
+  if (f.id === "f-entrar") {
+    trava(true); S.erro = ""; S.draft = { ...S.draft, email: d.email };
+    try { await signInWithEmailAndPassword(auth, d.email.trim(), d.senha); }
+    catch (er) { S.erro = erroMsg(er); viewAuth(); }
+  } else if (f.id === "f-cadastro" || f.id === "f-completar") {
+    S.draft = { ...S.draft, usuario: d.usuario, email: d.email, endereco: d.endereco, telefone: d.telefone };
+    const usuario = (d.usuario || "").trim();
+    if (usuario.length < 3) { S.erro = "O nome de usuário precisa ter pelo menos 3 letras."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
+    if (nomeProibido(usuario)) { S.erro = "Esse nome não é permitido. Escolha outro, sem palavrões, ofensas ou conteúdo impróprio."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
+    if (!S.loc && !(d.endereco || "").trim()) { S.erro = "Informe sua localização: toque em “Usar minha localização” ou digite seu endereço/bairro."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
+    if (!telefoneOk(d.telefone)) { S.erro = "Digite um telefone válido, com DDD. Ex.: (11) 91234-5678."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
+    trava(true); S.erro = "";
+    const perfil = { usuario, telefone: d.telefone.trim(), telefoneConfirmado: false, ...dadosLocal(d) };
+    if (f.id === "f-cadastro") {
+      S.pendingPerfil = perfil;
+      try {
+        await createUserWithEmailAndPassword(auth, d.email.trim(), d.senha);
+        try { await sendEmailVerification(auth.currentUser); } catch (e) { console.error(e); }
+      } catch (er) { S.pendingPerfil = null; S.erro = erroMsg(er); viewAuth(); }
+    } else {
+      try {
+        await setDoc(doc(db, "users", S.user.uid), { ...perfil, email: S.user.email || "", createdAt: serverTimestamp() });
+        S.perfil = (await getDoc(doc(db, "users", S.user.uid))).data(); S.needPerfil = false; ligar(S.user.uid); render();
+      } catch (er) { trava(false); S.erro = "Não consegui salvar. Tente de novo."; viewCompletar(); }
+    }
+  } else if (f.id === "f-perfil") {
+    const usuario = (d.usuario || "").trim();
+    if (usuario.length < 3 || nomeProibido(usuario)) { S.erro = usuario.length < 3 ? "O nome de usuário precisa ter pelo menos 3 letras." : "Esse nome não é permitido. Escolha outro."; return refresh(true); }
+    if (d.telefone && !telefoneOk(d.telefone)) { S.erro = "Digite um telefone válido, com DDD."; return refresh(true); }
+    trava(true); S.erro = "";
+    const novo = { usuario, telefone: (d.telefone || "").trim(), ...dadosLocal(d) };
+    try { await updateDoc(doc(db, "users", S.user.uid), novo); S.perfil = { ...S.perfil, ...novo }; S.locMsg = ""; toast("Perfil salvo."); refresh(true); }
+    catch (er) { console.error(er); toast("Não consegui salvar."); trava(false); }
+  } else if (f.id === "f-pedido") {
+    const l = lojaPorId(S.cart.rid);
+    if (!l || !l.aberto || !S.cart.itens.length) return toast("Essa loja não está recebendo pedidos agora.");
+    if (!telefoneOk(d.telefone)) return toast("Digite um telefone válido, com DDD.");
+    trava(true);
+    const sub = subtotal(), taxa = taxaDe(l);
+    const itens = S.cart.itens.map((i) => ({ produtoId: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco }));
+    try {
+      const ref = await addDoc(collection(db, "orders"), {
+        restaurantId: l.id, clienteId: S.user.uid, clienteNome: S.perfil.usuario, clienteTelefone: d.telefone.trim(),
+        endereco: d.endereco.trim(), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa,
+        pagamento: d.pagamento, obs: (d.obs || "").trim(), status: "novo", createdAt: serverTimestamp(),
+      });
+      updateDoc(doc(db, "users", S.user.uid), { telefone: d.telefone.trim(), endereco: d.endereco.trim() }).then(() => { S.perfil.telefone = d.telefone.trim(); S.perfil.endereco = d.endereco.trim(); }).catch(() => {});
+      S.cart = { rid: "", nome: "", itens: [] }; salvaCart(); fechaLoja(); S.view = "pedidos"; S.pedidoId = ref.id; render(); window.scrollTo(0, 0);
+      toast("Pedido enviado! A loja já recebeu.");
+    } catch (er) { console.error(er); trava(false); toast("Não consegui enviar o pedido. Tente de novo."); }
+  }
+});
+
+setInterval(() => { if (S.fase === "app" && S.user && S.perfil && S.view === "pedidos" && !S.lojaId && !S.pedidoId) refresh(true); }, 30000);
+setInterval(() => {
+  const n = Number((document.getElementById("promos") || {}).dataset?.n || 0);
+  if (S.fase === "app" && !S.lojaId && S.view === "inicio" && n > 1) { S.slide = (S.slide + 1) % n; aplicaSlide(); }
+}, 4500);
+setInterval(() => { if (S.fase === "app" && !S.lojaId && S.view === "inicio" && FOTOS.length > 1) { S.hslide = (S.hslide + 1) % FOTOS.length; aplicaHero(); } }, 3500);
+render();
+setTimeout(() => { if (S.fase === "intro" && !timers.length) abertura(); }, 0);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
