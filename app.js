@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword,
-  signInWithEmailAndPassword, signOut, sendPasswordResetEmail,
+  signInWithEmailAndPassword, signOut, sendPasswordResetEmail, sendEmailVerification,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, collection,
@@ -177,6 +177,7 @@ function render() {
   if (S.loading) { app.innerHTML = `<div class="center" style="align-items:center;color:var(--muted)">Carregando…</div>`; return; }
   if (S.fatal) { app.innerHTML = `<div class="center"><div class="err">${esc(S.fatal)}</div><button class="btn block" data-act="sair" style="margin-top:14px">Sair</button></div>`; return; }
   if (!S.user) return viewAuth();
+  if (!S.user.emailVerified) return viewVerificar();
   if (S.needPerfil) return viewCompletar();
   if (S.lojaId) return viewLoja();
   app.innerHTML = `<div id="hdr"></div><div id="content" class="page"></div><div id="cartbar"></div><nav class="nav" id="nav"></nav>`;
@@ -210,7 +211,7 @@ function viewAuth() {
       ${cad ? `<label>Nome de usuário</label><input class="inp" name="usuario" required minlength="3" maxlength="20" value="${esc(d.usuario)}" placeholder="Como quer ser chamado?">` : ""}
       <label>E-mail</label><input class="inp" name="email" type="email" required autocomplete="email" value="${esc(d.email)}">
       <label>Senha</label><input class="inp" name="senha" type="password" required minlength="6" autocomplete="${cad ? "new-password" : "current-password"}" placeholder="Mínimo de 6 caracteres">
-      ${cad ? blocoLocal() : ""}
+      ${cad ? blocoLocal() + blocoTelefone() : ""}
       ${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
       <button class="btn coral block" style="margin-top:18px" type="submit">${cad ? "Criar minha conta" : "Entrar"}</button>
       ${cad ? "" : `<div style="text-align:center;margin-top:14px"><button type="button" class="link" data-act="esqueci">Esqueci minha senha</button></div>`}
@@ -222,10 +223,25 @@ function blocoLocal() {
     <div id="locmsg" class="ok-msg">${esc(S.locMsg)}</div>
     <label style="margin-top:10px">Endereço ou bairro</label><input class="inp" name="endereco" maxlength="120" value="${esc(S.draft.endereco)}" placeholder="Ex.: Rua das Flores, 120 — Centro">`;
 }
+function blocoTelefone() {
+  return `<label>Telefone / WhatsApp</label><input class="inp" name="telefone" type="tel" inputmode="tel" required maxlength="20" autocomplete="tel" value="${esc(S.draft.telefone)}" placeholder="(11) 91234-5678">`;
+}
+const telefoneOk = (t) => { const n = String(t || "").replace(/\D/g, ""); return n.length === 10 || n.length === 11; };
+function viewVerificar() {
+  app.innerHTML = `<div class="center" style="text-align:center">
+    <div style="font-size:54px">✉️</div>
+    <h1 class="brand" style="font-size:22px;margin-top:8px">Confirme seu e-mail</h1>
+    <p class="sub" style="margin-top:10px;line-height:1.5">Enviamos uma mensagem para<br><b style="color:var(--navy)">${esc(S.user.email)}</b><br>Abra o e-mail, toque no link de confirmação e volte aqui.</p>
+    <p class="sub">Não achou? Olhe também a caixa de spam.</p>
+    ${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
+    <button class="btn coral block" data-act="ja-confirmei" style="margin-top:14px">Já confirmei</button>
+    <button class="btn line block" data-act="reenviar" style="margin-top:10px">Reenviar e-mail</button>
+    <button class="link" data-act="sair" style="margin-top:16px">Sair</button></div>`;
+}
 function viewCompletar() {
   app.innerHTML = `<div class="center"><h1 class="brand" style="font-size:22px">Falta pouco</h1><p class="sub">Complete seu cadastro para pedir.</p>
     <form id="f-completar"><label>Nome de usuário</label><input class="inp" name="usuario" required minlength="3" maxlength="20" value="${esc(S.draft.usuario)}">
-    ${blocoLocal()}${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
+    ${blocoLocal()}${blocoTelefone()}${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
     <button class="btn coral block" style="margin-top:18px" type="submit">Salvar</button></form>
     <button class="btn line block" data-act="sair" style="margin-top:12px">Sair</button></div>`;
 }
@@ -416,6 +432,16 @@ const ações = {
     if (!email) { S.erro = "Digite seu e-mail e toque em “Esqueci minha senha” de novo."; return viewAuth(); }
     try { await sendPasswordResetEmail(auth, email.trim()); toast("Enviamos um e-mail para trocar a senha."); } catch (e) { S.erro = erroMsg(e); viewAuth(); }
   },
+  "ja-confirmei": async () => {
+    S.erro = "";
+    try { await auth.currentUser.reload(); S.user = auth.currentUser; } catch (e) { S.erro = "Não consegui verificar agora. Tente de novo."; return viewVerificar(); }
+    if (S.user.emailVerified) { S.loading = false; render(); }
+    else { S.erro = "Ainda não apareceu a confirmação. Toque no link do e-mail e depois em “Já confirmei”."; viewVerificar(); }
+  },
+  reenviar: async () => {
+    try { await sendEmailVerification(auth.currentUser); toast("E-mail reenviado. Confira a caixa de entrada e o spam."); }
+    catch (e) { toast(e && e.code === "auth/too-many-requests" ? "Muitas tentativas. Espere alguns minutos." : "Não consegui reenviar. Tente de novo."); }
+  },
   gps: (t) => {
     const msg = document.getElementById("locmsg");
     if (!navigator.geolocation) { if (msg) { msg.style.color = "#9E1C12"; msg.textContent = "Seu aparelho não deixou pegar a localização. Digite o endereço abaixo."; } return; }
@@ -472,17 +498,20 @@ document.addEventListener("submit", async (e) => {
     try { await signInWithEmailAndPassword(auth, d.email.trim(), d.senha); }
     catch (er) { S.erro = erroMsg(er); viewAuth(); }
   } else if (f.id === "f-cadastro" || f.id === "f-completar") {
-    S.draft = { ...S.draft, usuario: d.usuario, email: d.email, endereco: d.endereco };
+    S.draft = { ...S.draft, usuario: d.usuario, email: d.email, endereco: d.endereco, telefone: d.telefone };
     const usuario = (d.usuario || "").trim();
     if (usuario.length < 3) { S.erro = "O nome de usuário precisa ter pelo menos 3 letras."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
     if (nomeProibido(usuario)) { S.erro = "Esse nome não é permitido. Escolha outro, sem palavrões, ofensas ou conteúdo impróprio."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
     if (!S.loc && !(d.endereco || "").trim()) { S.erro = "Informe sua localização: toque em “Usar minha localização” ou digite seu endereço/bairro."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
+    if (!telefoneOk(d.telefone)) { S.erro = "Digite um telefone válido, com DDD. Ex.: (11) 91234-5678."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
     trava(true); S.erro = "";
-    const perfil = { usuario, telefone: "", ...dadosLocal(d) };
+    const perfil = { usuario, telefone: d.telefone.trim(), telefoneConfirmado: false, ...dadosLocal(d) };
     if (f.id === "f-cadastro") {
       S.pendingPerfil = perfil;
-      try { await createUserWithEmailAndPassword(auth, d.email.trim(), d.senha); }
-      catch (er) { S.pendingPerfil = null; S.erro = erroMsg(er); viewAuth(); }
+      try {
+        await createUserWithEmailAndPassword(auth, d.email.trim(), d.senha);
+        try { await sendEmailVerification(auth.currentUser); } catch (e) { console.error(e); }
+      } catch (er) { S.pendingPerfil = null; S.erro = erroMsg(er); viewAuth(); }
     } else {
       try {
         await setDoc(doc(db, "users", S.user.uid), { ...perfil, email: S.user.email || "", createdAt: serverTimestamp() });
@@ -492,6 +521,7 @@ document.addEventListener("submit", async (e) => {
   } else if (f.id === "f-perfil") {
     const usuario = (d.usuario || "").trim();
     if (usuario.length < 3 || nomeProibido(usuario)) { S.erro = usuario.length < 3 ? "O nome de usuário precisa ter pelo menos 3 letras." : "Esse nome não é permitido. Escolha outro."; return refresh(true); }
+    if (d.telefone && !telefoneOk(d.telefone)) { S.erro = "Digite um telefone válido, com DDD."; return refresh(true); }
     trava(true); S.erro = "";
     const novo = { usuario, telefone: (d.telefone || "").trim(), ...dadosLocal(d) };
     try { await updateDoc(doc(db, "users", S.user.uid), novo); S.perfil = { ...S.perfil, ...novo }; S.locMsg = ""; toast("Perfil salvo."); refresh(true); }
