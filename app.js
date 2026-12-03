@@ -347,7 +347,7 @@ function cardLoja(l, d) {
   const promo = l.promocao ? `<span class="tag pr">🔥 ${esc(typeof l.promocao === "string" ? l.promocao : "Promoção agora")}</span>` : "";
   const dist = d != null ? `<span class="tag km">${d < 1 ? "menos de 1 km" : d.toFixed(1).replace(".", ",") + " km"}</span>` : "";
   return `<button class="loja ${l.aberto ? "" : "fech"}" data-act="loja" data-id="${esc(l.id)}">
-    <div class="loja-av">${esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
+        <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="col"><span class="nome">${esc(l.nome)}</span>
       <span class="meta">${l.aberto ? "Aberta" : "Fechada agora"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? "Frete grátis" : money(l.taxaEntrega)}</span>
       ${promo}${freteGratis(l) ? `<span class="tag fg">Frete grátis</span>` : ""}${dist}</div></button>`;
@@ -371,7 +371,7 @@ function viewLoja() {
   const l = lojaPorId(S.lojaId);
   if (!l) { fechaLoja(); return render(); }
   app.innerHTML = `<div id="loja-root">
-    <div class="capa"><button class="voltar" data-act="voltar" aria-label="Voltar">${ICON.back}</button>${esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
+        <div class="capa"><button class="voltar" data-act="voltar" aria-label="Voltar">${ICON.back}</button>${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:110px;height:110px;object-fit:cover;border-radius:24px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="sheet-top"><div class="nome">${esc(l.nome)}</div>
       <div class="meta">${l.tipo ? esc(l.tipo) + " · " : ""}${l.endereco ? esc(l.endereco) : "Peça direto da loja"}</div>
       <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : "Fechada agora"}</span>${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
