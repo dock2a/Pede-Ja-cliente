@@ -315,13 +315,13 @@ function pintaInicio() {
   const f = (k, nome) => `<button class="fbtn ${S.filtro === k ? "on" : ""}" data-act="filtro" data-f="${k}">${nome}</button>`;
   document.getElementById("filtros").innerHTML = f("frete", "Frete grátis") + f("promo", "Promoções") + f("perto", "Perto de mim");
   // promoções de hoje (carrossel)
-  const promos = S.lojas.filter((l) => l.promocao && l.aberto).slice(0, 5);
+  const promos = S.lojas.filter((l) => l.promoHome === true && l.aberto).slice(0, 5);
   const pr = document.getElementById("promos");
   if (promos.length) {
     if (S.slide >= promos.length) S.slide = 0;
     pr.innerHTML = `<div class="sec-t">Promoções de hoje</div><div class="promo-win"><div class="promo-trk" id="trk" style="transform:translateX(-${S.slide * 100}%)">
       ${promos.map((l, i) => `<div class="slide s${i % 3}"><div class="tx"><span class="tg">Promoção de hoje</span><span class="nm">${esc(l.nome)}</span>
-        <span class="hd">${esc(typeof l.promocao === "string" ? l.promocao : "Promoção hoje")}</span><button class="go" data-act="loja" data-id="${esc(l.id)}">Pedir já</button></div>${USE(ARTES[i % ARTES.length], "art")}</div>`).join("")}
+        <span class="hd">${esc(typeof l.promoHome === "string" ? l.promoHome : "Promoção hoje")}</span><button class="go" data-act="loja" data-id="${esc(l.id)}">Pedir já</button></div>${USE(ARTES[i % ARTES.length], "art")}</div>`).join("")}
     </div></div>${promos.length > 1 ? `<div class="dots" id="dots">${promos.map((_, i) => `<i class="${i === S.slide ? "on" : ""}" data-act="slide" data-i="${i}"></i>`).join("")}</div>` : ""}`;
     pr.dataset.n = promos.length;
   } else { pr.innerHTML = ""; pr.dataset.n = 0; }
@@ -335,7 +335,7 @@ function pintaInicio() {
   if (S.cat) { const c = CATS.find((x) => x.k === S.cat); lista = lista.filter((l) => ntxt((l.tipo || "") + " " + (l.nome || "")).includes(c.k)); vazio = `Nenhuma loja de ${c.nome.toLowerCase()} por enquanto.`; titulo = c.nome; }
   if (S.busca.trim()) { const q = ntxt(S.busca.trim()); lista = lista.filter((l) => ntxt((l.nome || "") + " " + (l.tipo || "")).includes(q)); vazio = "Não encontramos nenhuma loja com esse nome."; titulo = "Resultado da busca"; }
   if (S.filtro === "frete") { lista = lista.filter(freteGratis); vazio = "Nenhuma loja com frete grátis hoje."; titulo = "Com frete grátis hoje"; }
-  else if (S.filtro === "promo") { lista = lista.filter((l) => l.promocao); vazio = "Nenhuma promoção no momento."; titulo = "Em promoção"; }
+  else if (S.filtro === "promo") { lista = lista.filter((l) => l.promoHome === true); vazio = "Nenhuma promoção no momento."; titulo = "Em promoção"; }
   else if (S.filtro === "perto") {
     lista = lista.map((l) => ({ ...l, _d: distOf(l) })).filter((l) => l._d !== null && l._d <= 15).sort((a, b) => a._d - b._d);
     vazio = hasLoc(S.perfil) ? "Nenhuma loja encontrada num raio de 15 km." : "Salve sua localização no Perfil para ver as lojas perto de você."; titulo = "Perto de você";
@@ -344,10 +344,10 @@ function pintaInicio() {
   document.getElementById("lista").innerHTML = lista.length ? lista.map((l) => cardLoja(l, l._d ?? distOf(l))).join("") : `<div class="empty">${vazio}</div>`;
 }
 function cardLoja(l, d) {
-  const promo = l.promocao ? `<span class="tag pr">🔥 ${esc(typeof l.promocao === "string" ? l.promocao : "Promoção agora")}</span>` : "";
+  const promo = "";
   const dist = d != null ? `<span class="tag km">${d < 1 ? "menos de 1 km" : d.toFixed(1).replace(".", ",") + " km"}</span>` : "";
   return `<button class="loja ${l.aberto ? "" : "fech"}" data-act="loja" data-id="${esc(l.id)}">
-        <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
+    <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="col"><span class="nome">${esc(l.nome)}</span>
       <span class="meta">${l.aberto ? "Aberta" : "Fechada agora"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? "Frete grátis" : money(l.taxaEntrega)}</span>
       ${promo}${freteGratis(l) ? `<span class="tag fg">Frete grátis</span>` : ""}${dist}</div></button>`;
@@ -371,22 +371,26 @@ function viewLoja() {
   const l = lojaPorId(S.lojaId);
   if (!l) { fechaLoja(); return render(); }
   app.innerHTML = `<div id="loja-root">
-        <div class="capa"><button class="voltar" data-act="voltar" aria-label="Voltar">${ICON.back}</button>${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:110px;height:110px;object-fit:cover;border-radius:24px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
+    <div class="capa"><button class="voltar" data-act="voltar" aria-label="Voltar">${ICON.back}</button>${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:110px;height:110px;object-fit:cover;border-radius:24px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="sheet-top"><div class="nome">${esc(l.nome)}</div>
       <div class="meta">${l.tipo ? esc(l.tipo) + " · " : ""}${l.endereco ? esc(l.endereco) : "Peça direto da loja"}</div>
       <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : "Fechada agora"}</span>${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
-      ${l.promocao ? `<div class="promo-box">🔥 ${esc(typeof l.promocao === "string" ? l.promocao : "Promoção hoje")}</div>` : ""}
       <div id="content"></div></div></div><div id="cartbar"></div>`;
   refreshLoja();
 }
 function refreshLoja() {
   const l = lojaPorId(S.lojaId); const c = document.getElementById("content"); if (!c || !l) return;
   const grupos = {};
-  S.produtos.forEach((p) => { (grupos[p.categoria || "Outros"] = grupos[p.categoria || "Outros"] || []).push(p); });
+  const combos = S.produtos.filter((p) => p.combo && p.disponivel !== false);
+  S.produtos.filter((p) => !p.combo).forEach((p) => { (grupos[p.categoria || "Outros"] = grupos[p.categoria || "Outros"] || []).push(p); });
   const cats = Object.keys(grupos).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  c.innerHTML = (l.aberto ? "" : `<div class="card sand"><div class="col"><b>Loja fechada agora</b><span style="font-size:13px;color:var(--muted)">Você pode ver o cardápio, mas só consegue pedir quando ela abrir.</span></div></div>`)
+  const bannerCombos = combos.map((p) => `<button class="promo-box" data-act="prod" data-id="${esc(p.id)}" style="width:100%;text-align:left;margin-bottom:8px">
+      <span style="font-size:12px;font-weight:700;letter-spacing:.04em">🔥 COMBO EM PROMOÇÃO</span>
+      <span style="font-size:16px;font-weight:700">${esc(p.nome)}</span>
+      <span style="font-size:13px;font-weight:500">${Number(p.precoNormal) > Number(p.preco) ? `<s style="opacity:.7">${money(p.precoNormal)}</s> ` : ""}por <b>${money(p.preco)}</b> · toque para ver o que vem</span></button>`).join("");
+  c.innerHTML = bannerCombos + (l.aberto ? "" : `<div class="card sand"><div class="col"><b>Loja fechada agora</b><span style="font-size:13px;color:var(--muted)">Você pode ver o cardápio, mas só consegue pedir quando ela abrir.</span></div></div>`)
     + cats.map((k) => `<div class="cat">${esc(k)}</div>${grupos[k].sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")).map((p) => cardProd(p)).join("")}`).join("<div style='height:8px'></div>")
-    + (S.produtos.length ? "" : `<div class="empty">Esta loja ainda não tem itens no cardápio.</div>`);
+    + (S.produtos.filter((p) => !p.combo).length || combos.length ? "" : `<div class="empty">Esta loja ainda não tem itens no cardápio.</div>`);
   const n = S.cart.rid === l.id ? qtdTotal() : 0;
   document.getElementById("cartbar").innerHTML = n ? `<button class="barra-sac" data-act="ver-sacola"><span>Ver sacola · ${n}</span><b>${money(subtotal())}</b></button>` : "";
 }
@@ -404,7 +408,7 @@ function viewProduto() {
   const ok = p.disponivel !== false && l.aberto;
   app.innerHTML = `<div class="foto-g"><button class="voltar" data-act="voltar" aria-label="Voltar">${ICON.back}</button>${typeof p.foto === "string" && p.foto.startsWith("data:image/") ? `<img src="${esc(p.foto)}" alt="">` : "🍽️"}</div>
     <div class="sheet-top prd"><div class="lin"><div class="pnome">${esc(p.nome)}</div><div class="ppreco">${money(p.preco)}</div></div>
-      ${p.descricao ? `<div class="pdesc">${esc(p.descricao)}</div>` : ""}
+      ${p.combo && Array.isArray(p.itens) && p.itens.length ? `<div class="pdesc"><b style="color:var(--navy)">🔥 O combo inclui:</b><br>${p.itens.map((i) => `${esc(i.qtd)}x ${esc(i.nome)}`).join("<br>")}${Number(p.precoNormal) > Number(p.preco) ? `<br><br>Separado: <s>${money(p.precoNormal)}</s> · No combo: <b style="color:var(--navy)">${money(p.preco)}</b>` : ""}</div>` : p.descricao ? `<div class="pdesc">${esc(p.descricao)}</div>` : ""}
       <div class="meta">${esc(l.nome)}</div>
       ${p.disponivel === false ? `<span class="esg">Esgotado hoje</span>` : !l.aberto ? `<span class="esg">Loja fechada agora</span>` : ""}</div>
     <div class="rodape"><div class="step"><button data-act="pmenos" aria-label="Menos">−</button><span id="qp">${S.qtdProd}</span><button data-act="pmais" aria-label="Mais">+</button></div>
