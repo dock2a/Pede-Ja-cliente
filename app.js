@@ -110,7 +110,7 @@ const S = {
   authMode: "entrar", erro: "", draft: {}, loc: null, locMsg: "", pendingPerfil: null,
   view: "inicio", filtro: "", cat: "", busca: "", slide: 0, lojas: [], pedidos: [], unsubs: [],
   lojaId: null, produtos: [], unsubLoja: null, reorder: false,
-  prodId: null, qtdProd: 1, sacolaTela: false, pontosTela: false, resgates: [], brindes: [], pagto: "Dinheiro", pedidoId: null,
+  prodId: null, qtdProd: 1, sacolaTela: false, pontosTela: false, resgates: [], brindes: [], avals: [], av: {}, pagto: "Dinheiro", pedidoId: null,
   cart: { rid: "", nome: "", itens: [] }, motoVisto: false, bannerKey: "", hslide: 0,
 };
 try { const c = JSON.parse(localStorage.getItem("pj_cart") || "null"); if (c && Array.isArray(c.itens)) S.cart = c; } catch (e) {}
@@ -188,6 +188,13 @@ function calcPontos(pedidos, resgates, cfg, agora = Date.now()) {
   return { saldo: lotes.reduce((a, l) => a + l.pts, 0), prox: lotes.length ? Math.max(0, Math.ceil((lotes[0].t + VALIDADE_DIAS * DIA_MS - agora) / DIA_MS)) : null, deficit };
 }
 
+const AV_OPCOES = {
+  atendimento: { titulo: "Atendimento", ops: [["Bom", 4, "#2E9E5B"], ["Regular", 3, "#E8A317"], ["Ruim", 1, "#E0443A"]] },
+  produto: { titulo: "Produto", ops: [["Muito Bom", 5, "#1F7A44"], ["Bom", 4, "#2E9E5B"], ["Regular", 3, "#E8A317"], ["Ruim", 1, "#E0443A"]] },
+  entrega: { titulo: "Entrega", ops: [["Rápido", 5, "#2E9E5B"], ["Demorou um Pouco", 3, "#E8A317"], ["Demorada", 1, "#E0443A"]] },
+};
+const avCor = (k, nome) => { const o = AV_OPCOES[k].ops.find((x) => x[0] === nome); return o ? o[2] : "#5B6272"; };
+const avAbreMensagem = (a) => a && (a.atendimento === "Ruim" || a.produto === "Ruim" || a.entrega === "Demorada");
 // ---------- Firebase ----------
 function desligar() { S.unsubs.forEach((u) => { try { u(); } catch (e) {} }); S.unsubs = []; }
 function ligar(uid) {
@@ -195,6 +202,10 @@ function ligar(uid) {
   S.unsubs.push(onSnapshot(query(collection(db, "restaurants"), where("status", "==", "ativo")), (s) => {
     S.lojas = s.docs.map((d) => ({ id: d.id, ...d.data() }));
     refresh();
+  }, falha));
+  S.unsubs.push(onSnapshot(query(collection(db, "avaliacoes"), where("clienteId", "==", uid)), (s) => {
+    S.avals = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (S.pedidoId) viewPedido(true);
   }, falha));
   S.unsubs.push(onSnapshot(query(collection(db, "resgates"), where("clienteId", "==", uid)), (s) => {
     S.resgates = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => tms(b.createdAt) - tms(a.createdAt));
@@ -209,7 +220,7 @@ function falha(e) { console.error(e); toast("Não consegui carregar. Verifique a
 
 onAuthStateChanged(auth, async (u) => {
   desligar(); fechaLoja(); S.pedidoId = null; S.sacolaTela = false;
-  S.user = u; S.perfil = null; S.needPerfil = false; S.fatal = ""; S.lojas = []; S.pedidos = []; S.resgates = []; S.pontosTela = false;
+  S.user = u; S.perfil = null; S.needPerfil = false; S.fatal = ""; S.lojas = []; S.pedidos = []; S.resgates = []; S.avals = []; S.av = {}; S.pontosTela = false;
   if (!u) { S.loading = false; render(); return; }
   S.loading = true; render();
   try {
@@ -599,6 +610,19 @@ function cardPedido(p) {
     <div class="row" style="margin-top:8px"><span class="itens" style="margin:0">${esc(p.pagamento || "")}</span><b>${money(p.total)}</b></div></button>`;
 }
 // acompanhar pedido (igual ao layout)
+const blocoAvaliar = (p, l) => {
+  if (p.status !== "entregue") return "";
+  const feita = S.avals.find((a) => a.id === p.id);
+  const chip = (k, v) => `<span style="display:inline-block;background:${avCor(k, v)};color:#fff;font-weight:600;font-size:13px;padding:6px 12px;border-radius:999px;margin:4px 6px 0 0">${AV_OPCOES[k].titulo}: ${esc(v)}</span>`;
+  if (feita) return `<div class="card" style="margin-top:18px"><b style="font-size:16px">Obrigado pela sua avaliação! 💛</b><div style="margin-top:6px">${chip("atendimento", feita.atendimento)}${chip("produto", feita.produto)}${chip("entrega", feita.entrega)}</div></div>`;
+  if (!S.av || S.av.pedido !== p.id) S.av = { pedido: p.id, atendimento: "", produto: "", entrega: "", msg: "" };
+  const grupo = (k) => `<div style="margin-top:14px"><div style="font-weight:700;font-size:14px;margin-bottom:6px">${AV_OPCOES[k].titulo}</div><div style="display:flex;flex-wrap:wrap;gap:8px">${AV_OPCOES[k].ops.map(([nome, , cor]) => { const on = S.av[k] === nome; return `<button type="button" data-act="av" data-k="${k}" data-v="${esc(nome)}" style="padding:10px 14px;border-radius:999px;font-weight:600;font-size:14px;border:2px solid ${cor};background:${on ? cor : "#fff"};color:${on ? "#fff" : cor}">${esc(nome)}</button>`; }).join("")}</div></div>`;
+  const pronto = S.av.atendimento && S.av.produto && S.av.entrega;
+  return `<div class="card" style="margin-top:18px"><b style="font-size:16px">Como foi o seu pedido?</b><div style="font-size:13px;color:var(--muted);margin-top:2px">Avalie ${esc(l ? l.nome : "a loja")}</div>
+    ${grupo("atendimento")}${grupo("produto")}${grupo("entrega")}
+    ${avAbreMensagem(S.av) ? `<div style="margin-top:16px"><div style="font-weight:700;font-size:14px;margin-bottom:6px">Conte o que podemos melhorar</div><div style="font-size:12px;color:var(--muted);margin-bottom:6px">Só a loja vê esta mensagem.</div><textarea id="av-msg" maxlength="500" rows="4" placeholder="Escreva aqui a sua sugestão…" style="width:100%;border:1.5px solid var(--line);border-radius:16px;padding:12px;font:inherit;background:#fff">${esc(S.av.msg || "")}</textarea></div>` : ""}
+    <button type="button" class="btn coral block big" style="margin-top:16px" data-act="av-enviar" ${pronto ? "" : "disabled"}>Enviar avaliação</button></div>`;
+};
 function viewPedido(soAtualiza) {
   const p = S.pedidos.find((x) => x.id === S.pedidoId);
   if (!p) { if (soAtualiza) return; app.innerHTML = `<div class="cab"><button class="voltar line" data-act="voltar" aria-label="Voltar">${ICON.back}</button><span class="t">seu pedido</span></div><div class="page"><div class="empty">Enviando seu pedido…</div></div>`; return; }
@@ -625,6 +649,7 @@ function viewPedido(soAtualiza) {
       <span class="c">${rec ? "A loja não pôde atender este pedido. Tente outra loja ou fale com ela." : p.status === "entregue" ? "Pedido entregue" : l && l.tempoPreparo ? "Previsão de entrega: " + esc(l.tempoPreparo) : "Total " + money(p.total)}</span>
       <svg viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="#FFF4E8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"><polyline points="36,38 56,60 36,82"/><polyline points="62,38 82,60 62,82"/></g></svg></div>
       ${rec ? "" : `<div class="tl">${tl}</div>`}
+      ${blocoAvaliar(p, l)}
       <div class="card" style="margin-top:22px"><div class="itens" style="margin:0">${(p.itens || []).map((i) => `${esc(i.qtd)}x ${esc(i.nome)}`).join("<br>")}</div>
         <div class="row" style="margin-top:8px"><span class="itens" style="margin:0">${esc(p.pagamento || "")}</span><b>${money(p.total)}</b></div></div></div>
     ${zap ? `<div class="rodape"><a class="btn line block big" href="https://wa.me/55${zap.replace(/^55/, "")}" target="_blank" rel="noopener">Falar com a loja</a></div>` : ""}`;
@@ -713,6 +738,19 @@ const ações = {
     if (!S.cart.itens.length) return toast("Sua sacola está vazia. Escolha uma loja e adicione itens.");
     S.sacolaTela = true; render(); window.scrollTo(0, 0);
   },
+  av: (t) => { if (!S.av) S.av = {}; S.av[t.dataset.k] = t.dataset.v; viewPedido(true); },
+  "av-enviar": async (t) => {
+    const p = S.pedidos.find((x) => x.id === S.pedidoId); if (!p || !S.av) return;
+    if (!(S.av.atendimento && S.av.produto && S.av.entrega)) return toast("Escolha uma opção em cada item.");
+    const nota = (k) => (AV_OPCOES[k].ops.find((o) => o[0] === S.av[k]) || [0, 0])[1];
+    t.disabled = true;
+    try {
+      await setDoc(doc(db, "avaliacoes", p.id), { rid: p.restaurantId, clienteId: S.user.uid, clienteNome: S.perfil.usuario, orderId: p.id,
+        atendimento: S.av.atendimento, produto: S.av.produto, entrega: S.av.entrega, notas: { atendimento: nota("atendimento"), produto: nota("produto"), entrega: nota("entrega") },
+        mensagem: avAbreMensagem(S.av) ? String(S.av.msg || "").trim().slice(0, 500) : "", createdAt: serverTimestamp() });
+      toast("Avaliação enviada. Obrigado!");
+    } catch (er) { console.error(er); t.disabled = false; toast("Não consegui enviar a avaliação. Tente de novo."); }
+  },
   pontos: () => { S.pontosTela = true; render(); window.scrollTo(0, 0); },
   trocar: async (t) => {
     const l = lojaPorId(S.lojaId), b = S.brindes.find((x) => x.id === t.dataset.id); if (!l || !b) return;
@@ -756,6 +794,7 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("input", (e) => {
   if (e.target && e.target.id === "busca") { S.busca = e.target.value; pintaInicio(); }
+  if (e.target && e.target.id === "av-msg" && S.av) S.av.msg = e.target.value;
 });
 function aplicaHero() {
   const trk = document.getElementById("htrk"); if (!trk) return;
