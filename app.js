@@ -189,7 +189,7 @@ function calcPontos(pedidos, resgates, cfg, agora = Date.now()) {
 }
 
 const AV_OPCOES = {
-  atendimento: { titulo: "Atendimento", ops: [["Bom", 4, "#2E9E5B"], ["Regular", 3, "#E8A317"], ["Ruim", 1, "#E0443A"]] },
+  atendimento: { titulo: "Atendimento", ops: [["Muito Bom", 5, "#1F7A44"], ["Bom", 4, "#2E9E5B"], ["Regular", 3, "#E8A317"], ["Ruim", 1, "#E0443A"]] },
   produto: { titulo: "Produto", ops: [["Muito Bom", 5, "#1F7A44"], ["Bom", 4, "#2E9E5B"], ["Regular", 3, "#E8A317"], ["Ruim", 1, "#E0443A"]] },
   entrega: { titulo: "Entrega", ops: [["Rápido", 5, "#2E9E5B"], ["Demorou um Pouco", 3, "#E8A317"], ["Demorada", 1, "#E0443A"]] },
 };
