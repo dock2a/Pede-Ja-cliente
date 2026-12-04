@@ -64,6 +64,7 @@ const SVG_BEBIDA = `<svg viewBox="0 0 120 120"><path d="M70 6 L76 30" stroke="#1
 const SVG_BAG = `<svg viewBox="0 0 120 120"><path d="M42 30 q0 -16 18 -16 q18 0 18 16" fill="none" stroke="#101828" stroke-width="6" stroke-linecap="round"/><rect x="12" y="26" width="96" height="30" rx="10" fill="#E03A2F"/><rect x="12" y="48" width="96" height="58" rx="10" fill="#FF4438"/><rect x="12" y="48" width="96" height="8" fill="#E03A2F"/><circle cx="60" cy="80" r="17" fill="#FFF4E8"/><g fill="none" stroke="#FF4438" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><polyline points="52,72 60,80 52,88" opacity=".5"/><polyline points="62,72 70,80 62,88"/></g></svg>`;
 const SVG_MOTO = `<svg viewBox="0 0 120 80"><circle cx="24" cy="62" r="12" fill="#101828"/><circle cx="24" cy="62" r="5" fill="#FFF4E8"/><circle cx="92" cy="62" r="12" fill="#101828"/><circle cx="92" cy="62" r="5" fill="#FFF4E8"/><path d="M24 62 L44 46 H74 L92 62 M70 46 L80 28 H92" fill="none" stroke="#5B6272" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><rect x="2" y="26" width="30" height="26" rx="5" fill="#FF4438"/><rect x="2" y="26" width="30" height="7" rx="3" fill="#E03A2F"/><circle cx="55" cy="14" r="8" fill="#101828"/><path d="M52 24 L54 44 H70 L72 30 L84 30" fill="none" stroke="#101828" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON = {
+  selo: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"/><path d="M8.6 14.3L7 22l5-3 5 3-1.6-7.7"/><path d="M12 6.3l.9 1.9 2 .3-1.5 1.4.4 2-1.8-1-1.8 1 .4-2-1.5-1.4 2-.3z"/></svg>`,
   inicio: `<svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10H3z"/><path d="M9 21v-6h6v6"/></svg>`,
   pedidos: `<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>`,
   perfil: `<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>`,
@@ -109,7 +110,7 @@ const S = {
   authMode: "entrar", erro: "", draft: {}, loc: null, locMsg: "", pendingPerfil: null,
   view: "inicio", filtro: "", cat: "", busca: "", slide: 0, lojas: [], pedidos: [], unsubs: [],
   lojaId: null, produtos: [], unsubLoja: null, reorder: false,
-  prodId: null, qtdProd: 1, sacolaTela: false, pagto: "Dinheiro", pedidoId: null,
+  prodId: null, qtdProd: 1, sacolaTela: false, pontosTela: false, resgates: [], brindes: [], pagto: "Dinheiro", pedidoId: null,
   cart: { rid: "", nome: "", itens: [] }, motoVisto: false, bannerKey: "", hslide: 0,
 };
 try { const c = JSON.parse(localStorage.getItem("pj_cart") || "null"); if (c && Array.isArray(c.itens)) S.cart = c; } catch (e) {}
@@ -160,12 +161,43 @@ async function abertura() {
   if (S.fase === "intro") fimIntro();
 }
 
+// ---------- pontos (1 ponto por R$ 1 nos itens; valem só na loja; expiram 90 dias após cada pedido) ----------
+const DIA_MS = 86400000, VALIDADE_DIAS = 90, MIN_PONTOS = 100;
+const tms = (t) => (t && typeof t.toMillis === "function" ? t.toMillis() : (typeof t === "number" ? t : Date.now()));
+function calcPontos(pedidos, resgates, cfg, agora = Date.now()) {
+  const desde = cfg && cfg.pontosDesde ? tms(cfg.pontosDesde) : null;
+  const fim = cfg && cfg.pontosEncerradoEm ? tms(cfg.pontosEncerradoEm) : null;
+  const ev = [];
+  if (desde !== null) pedidos.forEach((p) => {
+    const t = tms(p.createdAt), pts = Math.floor(Number(p.subtotal) || 0);
+    if (p.status === "entregue" && pts > 0 && t >= desde && (fim === null || t < fim)) ev.push({ k: 0, t, pts });
+  });
+  resgates.forEach((r) => { if (r.status !== "recusado") ev.push({ k: 1, t: tms(r.createdAt), pts: Number(r.pontos) || 0 }); });
+  ev.sort((a, b) => a.t - b.t || a.k - b.k);
+  let lotes = [], deficit = 0;
+  ev.forEach((e) => {
+    lotes = lotes.filter((l) => e.t - l.t < VALIDADE_DIAS * DIA_MS);
+    if (e.k === 0) lotes.push({ t: e.t, pts: e.pts });
+    else {
+      let falta = e.pts;
+      for (const l of lotes) { const u = Math.min(l.pts, falta); l.pts -= u; falta -= u; if (!falta) break; }
+      lotes = lotes.filter((l) => l.pts > 0); deficit += falta;
+    }
+  });
+  lotes = lotes.filter((l) => agora - l.t < VALIDADE_DIAS * DIA_MS);
+  return { saldo: lotes.reduce((a, l) => a + l.pts, 0), prox: lotes.length ? Math.max(0, Math.ceil((lotes[0].t + VALIDADE_DIAS * DIA_MS - agora) / DIA_MS)) : null, deficit };
+}
+
 // ---------- Firebase ----------
 function desligar() { S.unsubs.forEach((u) => { try { u(); } catch (e) {} }); S.unsubs = []; }
 function ligar(uid) {
   desligar();
   S.unsubs.push(onSnapshot(query(collection(db, "restaurants"), where("status", "==", "ativo")), (s) => {
     S.lojas = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    refresh();
+  }, falha));
+  S.unsubs.push(onSnapshot(query(collection(db, "resgates"), where("clienteId", "==", uid)), (s) => {
+    S.resgates = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => tms(b.createdAt) - tms(a.createdAt));
     refresh();
   }, falha));
   S.unsubs.push(onSnapshot(query(collection(db, "orders"), where("clienteId", "==", uid)), (s) => {
@@ -177,7 +209,7 @@ function falha(e) { console.error(e); toast("Não consegui carregar. Verifique a
 
 onAuthStateChanged(auth, async (u) => {
   desligar(); fechaLoja(); S.pedidoId = null; S.sacolaTela = false;
-  S.user = u; S.perfil = null; S.needPerfil = false; S.fatal = ""; S.lojas = []; S.pedidos = [];
+  S.user = u; S.perfil = null; S.needPerfil = false; S.fatal = ""; S.lojas = []; S.pedidos = []; S.resgates = []; S.pontosTela = false;
   if (!u) { S.loading = false; render(); return; }
   S.loading = true; render();
   try {
@@ -206,6 +238,7 @@ function render() {
   if (!S.user.emailVerified) return viewVerificar();
   if (S.needPerfil) return viewCompletar();
   if (S.pedidoId) return viewPedido();
+  if (S.pontosTela) return viewPontos();
   if (S.sacolaTela) return viewSacola();
   if (S.prodId) return viewProduto();
   if (S.lojaId) return viewLoja();
@@ -217,6 +250,7 @@ function render() {
 function refresh(tudo) {
   if (S.fase !== "app" || !S.user || !S.perfil) return;
   if (S.pedidoId) { viewPedido(true); return; }
+  if (S.pontosTela) { viewPontos(); return; }
   if (S.sacolaTela || S.prodId) return;
   if (S.lojaId) { refreshLoja(); return; }
   const c = document.getElementById("content"); if (!c) return;
@@ -313,7 +347,7 @@ function pintaInicio() {
   } else if (!usar.length) { S.bannerKey = ""; ban.innerHTML = ""; }
   // filtros marrons
   const f = (k, nome) => `<button class="fbtn ${S.filtro === k ? "on" : ""}" data-act="filtro" data-f="${k}">${nome}</button>`;
-  document.getElementById("filtros").innerHTML = f("frete", "Frete grátis") + f("promo", "Promoções") + f("perto", "Perto de mim");
+  document.getElementById("filtros").innerHTML = f("frete", "Frete grátis") + f("perto", "Perto de mim");
   // promoções de hoje (carrossel)
   const promos = S.lojas.filter((l) => l.promoHome === true && l.aberto).slice(0, 5);
   const pr = document.getElementById("promos");
@@ -364,9 +398,13 @@ function abrirLoja(id, reorder) {
     }
     refreshLoja();
   }, falha);
+  S.unsubBrindes = onSnapshot(collection(db, "restaurants", id, "brindes"), (s) => {
+    S.brindes = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((b) => b.ativo !== false).sort((a, b) => (Number(a.pontos) || 0) - (Number(b.pontos) || 0));
+    if (S.pontosTela) viewPontos(); else if (S.lojaId && !S.prodId && !S.sacolaTela) refreshLoja();
+  }, falha);
   render(); window.scrollTo(0, 0);
 }
-function fechaLoja() { if (S.unsubLoja) { try { S.unsubLoja(); } catch (e) {} } S.unsubLoja = null; S.lojaId = null; S.prodId = null; S.sacolaTela = false; }
+function fechaLoja() { if (S.unsubLoja) { try { S.unsubLoja(); } catch (e) {} } S.unsubLoja = null; if (S.unsubBrindes) { try { S.unsubBrindes(); } catch (e) {} } S.unsubBrindes = null; S.brindes = []; S.pontosTela = false; S.lojaId = null; S.prodId = null; S.sacolaTela = false; }
 function viewLoja() {
   const l = lojaPorId(S.lojaId);
   if (!l) { fechaLoja(); return render(); }
@@ -380,7 +418,7 @@ function viewLoja() {
     <div class="sheet-top"><div class="nome">${esc(l.nome)}</div>
       <div class="meta">${l.tipo ? esc(l.tipo) + " · " : ""}${l.endereco ? esc(l.endereco) : "Peça direto da loja"}</div>
       <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : "Fechada agora"}</span>${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
-      <div id="content"></div></div></div><div id="cartbar"></div>`;
+      <div id="pt-slot"></div><div id="content"></div></div></div><div id="cartbar"></div>`;
   refreshLoja();
 }
 const CATS_PADRAO = ["Hambúrgueres", "Porções", "Sobremesas", "Bebidas"];
@@ -426,6 +464,12 @@ function refreshLoja() {
     + abas + secoes + (cats.length ? `<div style="height:70vh" aria-hidden="true"></div>` : "")
     + (cats.length || combos.length ? "" : `<div class="empty">Esta loja ainda não tem itens no cardápio.</div>`);
   pintaAbas();
+  const slot = document.getElementById("pt-slot");
+  if (slot) {
+    const pt = pontosDaLoja(l);
+    slot.innerHTML = (l.pontosAtivo === true && !l.pontosEncerrado) || pt.saldo > 0
+      ? `<button data-act="pontos" style="display:inline-flex;align-items:center;gap:8px;background:#7B4B2A;color:#fff;font-weight:600;font-size:14px;padding:10px 16px;border-radius:999px;margin:2px 0 6px">${ICON.selo}<span>Meus pontos · ${pt.saldo} pts</span></button>` : "";
+  }
   const n = S.cart.rid === l.id ? qtdTotal() : 0;
   document.getElementById("cartbar").innerHTML = n ? `<button class="barra-sac" data-act="ver-sacola"><span>Ver sacola · ${n}</span><b>${money(subtotal())}</b></button>` : "";
 }
@@ -436,6 +480,28 @@ function cardProd(p) {
     <div class="col"><span class="pn">${esc(p.nome)}</span>${p.descricao ? `<span class="pd">${esc(p.descricao)}</span>` : ""}${off ? `<span class="esg">Esgotado hoje</span>` : `<span class="pp">${money(p.preco)}</span>`}</div></button>`;
 }
 
+const pontosDaLoja = (l) => calcPontos(S.pedidos.filter((p) => p.restaurantId === l.id), S.resgates.filter((r) => r.rid === l.id), l);
+function viewPontos() {
+  const l = lojaPorId(S.lojaId);
+  if (!l) { S.pontosTela = false; return render(); }
+  const pt = pontosDaLoja(l);
+  const meus = S.resgates.filter((r) => r.rid === l.id);
+  const stRes = { pendente: "Aguardando a loja", entregue: "Entregue", recusado: "Recusado (pontos devolvidos)" };
+  app.innerHTML = `<div class="cab"><button class="voltar line" data-act="voltar" aria-label="Voltar">${ICON.back}</button><span class="t">meus pontos</span></div>
+  <div class="page">
+    <div class="card" style="text-align:center;padding:22px 16px;background:#7B4B2A;color:#fff;border:0">
+      <div style="font-size:13px;opacity:.85;font-weight:600">${esc(l.nome)}</div>
+      <div style="font-family:'Unbounded',sans-serif;font-weight:700;font-size:44px;line-height:1.1;margin:6px 0">${pt.saldo}</div>
+      <div style="font-size:14px;font-weight:600">pontos</div>
+      ${pt.prox !== null ? `<div style="margin-top:10px;font-size:13px;background:rgba(255,255,255,.18);display:inline-block;padding:6px 12px;border-radius:999px">${pt.prox === 0 ? "Vencem hoje" : pt.prox === 1 ? "1 dia para expirar" : pt.prox + " dias para expirar"}</div>` : `<div style="margin-top:10px;font-size:13px;opacity:.85">Você ainda não tem pontos nesta loja</div>`}
+    </div>
+    <p style="font-size:13px;color:var(--muted);line-height:1.5;margin:12px 2px">Ganhe <b>1 ponto a cada R$ 1</b> em itens (sem a entrega), quando o pedido é entregue. Os pontos valem <b>só nesta loja</b> e expiram <b>90 dias</b> depois da data de cada pedido.${l.pontosEncerrado ? "<br><b>Esta loja encerrou o programa:</b> não gera pontos novos, mas você ainda pode trocar os que já tem até vencerem." : ""}</p>
+    <div class="cat" style="margin-top:14px">Trocar por brindes</div>
+    ${S.brindes.length ? S.brindes.map((b) => { const ok = pt.saldo >= (Number(b.pontos) || 0); return `<div class="card" style="display:flex;align-items:center;gap:12px;margin-top:8px"><div class="col" style="flex:1;min-width:0"><b>${esc(b.nome)}</b><span style="color:var(--muted);font-size:13px">${Number(b.pontos) || 0} pontos</span></div><button class="btn ${ok ? "coral" : "line"}" style="flex:none;padding:10px 16px" data-act="trocar" data-id="${esc(b.id)}" ${ok ? "" : "disabled"}>${ok ? "Trocar" : "Faltam " + ((Number(b.pontos) || 0) - pt.saldo)}</button></div>`; }).join("") : `<div class="empty">Esta loja ainda não cadastrou brindes.</div>`}
+    ${meus.length ? `<div class="cat" style="margin-top:18px">Meus resgates</div>${meus.map((r) => `<div class="card" style="margin-top:8px"><div class="col"><b>${esc(r.nome)}</b><span style="color:var(--muted);font-size:13px">${Number(r.pontos) || 0} pontos · ${esc(stRes[r.status] || r.status)}</span></div></div>`).join("")}
+    <p style="font-size:13px;color:var(--muted);margin:10px 2px">O brinde vai junto no seu próximo pedido nesta loja.</p>` : ""}
+  </div>`;
+}
 // ---------- produto ----------
 function viewProduto() {
   const l = lojaPorId(S.lojaId), p = S.produtos.find((x) => x.id === S.prodId);
@@ -631,6 +697,7 @@ const ações = {
   loja: (t) => abrirLoja(t.dataset.id),
   voltar: () => {
     if (S.pedidoId) S.pedidoId = null;
+    else if (S.pontosTela) S.pontosTela = false;
     else if (S.sacolaTela) S.sacolaTela = false;
     else if (S.prodId) S.prodId = null;
     else fechaLoja();
@@ -645,6 +712,17 @@ const ações = {
   "ver-sacola": () => {
     if (!S.cart.itens.length) return toast("Sua sacola está vazia. Escolha uma loja e adicione itens.");
     S.sacolaTela = true; render(); window.scrollTo(0, 0);
+  },
+  pontos: () => { S.pontosTela = true; render(); window.scrollTo(0, 0); },
+  trocar: async (t) => {
+    const l = lojaPorId(S.lojaId), b = S.brindes.find((x) => x.id === t.dataset.id); if (!l || !b) return;
+    const pt = pontosDaLoja(l); if (pt.saldo < (Number(b.pontos) || 0)) return toast("Você não tem pontos suficientes.");
+    if (!confirm(`Trocar ${Number(b.pontos) || 0} pontos por "${b.nome}"?`)) return;
+    t.disabled = true;
+    try {
+      await addDoc(collection(db, "resgates"), { rid: l.id, clienteId: S.user.uid, clienteNome: S.perfil.usuario, clienteTelefone: S.perfil.telefone || "", brindeId: b.id, nome: b.nome, pontos: Number(b.pontos) || 0, status: "pendente", createdAt: serverTimestamp() });
+      toast("Troca feita! O brinde vai junto no seu próximo pedido.");
+    } catch (er) { console.error(er); t.disabled = false; toast("Não consegui trocar agora. Tente de novo."); }
   },
   catloja: (t) => {
     const el = document.getElementById("cat-" + t.dataset.i); if (!el) return;
@@ -745,6 +823,7 @@ document.addEventListener("submit", async (e) => {
         restaurantId: l.id, clienteId: S.user.uid, clienteNome: S.perfil.usuario, clienteTelefone: d.telefone.trim(),
         endereco: d.endereco.trim(), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa,
         pagamento: d.pagamento, obs: (d.obs || "").trim(), status: "novo", createdAt: serverTimestamp(),
+        brindes: S.resgates.filter((r) => r.rid === l.id && r.status === "pendente").map((r) => ({ resgateId: r.id, nome: r.nome })),
       });
       updateDoc(doc(db, "users", S.user.uid), { telefone: d.telefone.trim(), endereco: d.endereco.trim() }).then(() => { S.perfil.telefone = d.telefone.trim(); S.perfil.endereco = d.endereco.trim(); }).catch(() => {});
       S.cart = { rid: "", nome: "", itens: [] }; salvaCart(); fechaLoja(); S.view = "pedidos"; S.pedidoId = ref.id; render(); window.scrollTo(0, 0);
