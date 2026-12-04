@@ -355,7 +355,7 @@ function cardLoja(l, d) {
 
 // ---------- loja ----------
 function abrirLoja(id, reorder) {
-  fechaLoja(); S.lojaId = id; S.produtos = []; S.reorder = !!reorder;
+  fechaLoja(); S.lojaId = id; S.catLoja = ""; S.produtos = []; S.reorder = !!reorder;
   S.unsubLoja = onSnapshot(collection(db, "restaurants", id, "produtos"), (s) => {
     S.produtos = s.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (S.reorder) {
@@ -371,26 +371,60 @@ function viewLoja() {
   const l = lojaPorId(S.lojaId);
   if (!l) { fechaLoja(); return render(); }
   app.innerHTML = `<div id="loja-root">
-    <div class="capa"><button class="voltar" data-act="voltar" aria-label="Voltar">${ICON.back}</button>${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:110px;height:110px;object-fit:cover;border-radius:24px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
+    <div class="capa">${l.capa && String(l.capa).startsWith("data:image/") ? `<img src="${esc(l.capa)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">` : ""}<button class="voltar" data-act="voltar" aria-label="Voltar" style="z-index:2">${ICON.back}</button>${(() => {
+      const lg = l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase());
+      return l.capa && String(l.capa).startsWith("data:image/")
+        ? `<div style="position:absolute;left:20px;bottom:14px;z-index:2;width:78px;height:78px;border-radius:18px;overflow:hidden;border:3px solid #fff;background:var(--foto);display:flex;align-items:center;justify-content:center;font-size:30px;color:var(--coral-d)">${lg}</div>`
+        : (l.logo && String(l.logo).startsWith("data:image/") ? `<div style="width:110px;height:110px;border-radius:24px;overflow:hidden">${lg}</div>` : lg);
+    })()}</div>
     <div class="sheet-top"><div class="nome">${esc(l.nome)}</div>
       <div class="meta">${l.tipo ? esc(l.tipo) + " · " : ""}${l.endereco ? esc(l.endereco) : "Peça direto da loja"}</div>
       <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : "Fechada agora"}</span>${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
       <div id="content"></div></div></div><div id="cartbar"></div>`;
   refreshLoja();
 }
+const CATS_PADRAO = ["Hambúrgueres", "Porções", "Sobremesas", "Bebidas"];
+function catsDaLoja(l, prods) {
+  const ordem = Array.isArray(l.categorias) && l.categorias.length ? l.categorias : CATS_PADRAO;
+  const pres = new Map();
+  prods.filter((p) => !p.combo).forEach((p) => { const k = norm(p.categoria || "Outros"); if (!pres.has(k)) pres.set(k, p.categoria || "Outros"); });
+  const out = [];
+  ordem.forEach((n) => { const k = norm(n); if (pres.has(k)) { out.push(n); pres.delete(k); } });
+  [...pres.values()].sort((a, b) => a.localeCompare(b, "pt-BR")).forEach((n) => out.push(n));
+  return out;
+}
+// destaca a aba da categoria que está na tela
+function pintaAbas() {
+  const bar = document.getElementById("abas"); if (!bar) return;
+  const secs = [...document.querySelectorAll("[id^=cat-]")]; if (!secs.length) return;
+  let atual = 0;
+  secs.forEach((el, i) => { if (el.getBoundingClientRect().top <= 110) atual = i; });
+  if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4 && window.scrollY > 50) atual = secs.length - 1;
+  if (S._forca !== undefined && S._forca !== null) atual = S._forca;
+  [...bar.children].forEach((b, i) => {
+    const on = i === atual;
+    b.style.background = on ? "var(--navy)" : "#fff"; b.style.color = on ? "#fff" : "var(--navy)"; b.style.borderColor = on ? "var(--navy)" : "var(--line)";
+    if (on && S._abaAtual !== i) { S._abaAtual = i; try { b.scrollIntoView({ block: "nearest", inline: "center" }); } catch (e) {} }
+  });
+}
+window.addEventListener("scroll", () => { if (S.lojaId && !S.prodId && !S.sacolaTela) pintaAbas(); }, { passive: true });
 function refreshLoja() {
   const l = lojaPorId(S.lojaId); const c = document.getElementById("content"); if (!c || !l) return;
-  const grupos = {};
   const combos = S.produtos.filter((p) => p.combo && p.disponivel !== false);
-  S.produtos.filter((p) => !p.combo).forEach((p) => { (grupos[p.categoria || "Outros"] = grupos[p.categoria || "Outros"] || []).push(p); });
-  const cats = Object.keys(grupos).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const cats = catsDaLoja(l, S.produtos);
   const bannerCombos = combos.map((p) => `<button class="promo-box" data-act="prod" data-id="${esc(p.id)}" style="width:100%;text-align:left;margin-bottom:8px">
       <span style="font-size:12px;font-weight:700;letter-spacing:.04em">🔥 COMBO EM PROMOÇÃO</span>
       <span style="font-size:16px;font-weight:700">${esc(p.nome)}</span>
       <span style="font-size:13px;font-weight:500">${Number(p.precoNormal) > Number(p.preco) ? `<s style="opacity:.7">${money(p.precoNormal)}</s> ` : ""}por <b>${money(p.preco)}</b> · toque para ver o que vem</span></button>`).join("");
+  const abas = cats.length ? `<div id="abas" style="position:sticky;top:0;z-index:6;background:var(--bg);margin:0 -20px;padding:calc(10px + env(safe-area-inset-top)) 20px 10px;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)">${cats.map((k, i) => `<button data-act="catloja" data-i="${i}" style="flex:none;padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;white-space:nowrap;border:1.5px solid var(--line);background:#fff;color:var(--navy)">${esc(k)}</button>`).join("")}</div>` : "";
+  const secoes = cats.map((k, i) => {
+    const itens = S.produtos.filter((p) => !p.combo && norm(p.categoria || "Outros") === norm(k)).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+    return `<div class="cat" id="cat-${i}" style="margin-top:18px;scroll-margin-top:80px">${esc(k)}</div>${itens.map((p) => cardProd(p)).join("")}`;
+  }).join("");
   c.innerHTML = bannerCombos + (l.aberto ? "" : `<div class="card sand"><div class="col"><b>Loja fechada agora</b><span style="font-size:13px;color:var(--muted)">Você pode ver o cardápio, mas só consegue pedir quando ela abrir.</span></div></div>`)
-    + cats.map((k) => `<div class="cat">${esc(k)}</div>${grupos[k].sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")).map((p) => cardProd(p)).join("")}`).join("<div style='height:8px'></div>")
-    + (S.produtos.filter((p) => !p.combo).length || combos.length ? "" : `<div class="empty">Esta loja ainda não tem itens no cardápio.</div>`);
+    + abas + secoes
+    + (cats.length || combos.length ? "" : `<div class="empty">Esta loja ainda não tem itens no cardápio.</div>`);
+  pintaAbas();
   const n = S.cart.rid === l.id ? qtdTotal() : 0;
   document.getElementById("cartbar").innerHTML = n ? `<button class="barra-sac" data-act="ver-sacola"><span>Ver sacola · ${n}</span><b>${money(subtotal())}</b></button>` : "";
 }
@@ -610,6 +644,13 @@ const ações = {
   "ver-sacola": () => {
     if (!S.cart.itens.length) return toast("Sua sacola está vazia. Escolha uma loja e adicione itens.");
     S.sacolaTela = true; render(); window.scrollTo(0, 0);
+  },
+  catloja: (t) => {
+    const el = document.getElementById("cat-" + t.dataset.i); if (!el) return;
+    const y = el.getBoundingClientRect().top + window.scrollY - 76;
+    S._forca = +t.dataset.i; pintaAbas();
+    clearTimeout(S._forcaT); S._forcaT = setTimeout(() => { S._forca = null; pintaAbas(); }, 900);
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
   },
   prod: (t) => { S.prodId = t.dataset.id; S.qtdProd = 1; render(); window.scrollTo(0, 0); },
   pmais: () => { S.qtdProd = Math.min(99, S.qtdProd + 1); attQtd(); },
