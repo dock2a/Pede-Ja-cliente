@@ -404,9 +404,10 @@ function pintaAbas() {
   [...bar.children].forEach((b, i) => {
     const on = i === atual;
     b.style.background = on ? "var(--navy)" : "#fff"; b.style.color = on ? "#fff" : "var(--navy)"; b.style.borderColor = on ? "var(--navy)" : "var(--line)";
-    if (on && S._abaAtual !== i) { S._abaAtual = i; try { b.scrollIntoView({ block: "nearest", inline: "center" }); } catch (e) {} }
+    if (on && S._abaAtual !== i && (S._forca === undefined || S._forca === null)) { S._abaAtual = i; try { b.scrollIntoView({ block: "nearest", inline: "center" }); } catch (e) {} }
   });
 }
+["touchstart", "wheel"].forEach((ev) => window.addEventListener(ev, () => { if (S._forca !== undefined && S._forca !== null) { S._forca = null; } }, { passive: true }));
 window.addEventListener("scroll", () => { if (S.lojaId && !S.prodId && !S.sacolaTela) pintaAbas(); }, { passive: true });
 function refreshLoja() {
   const l = lojaPorId(S.lojaId); const c = document.getElementById("content"); if (!c || !l) return;
@@ -422,7 +423,7 @@ function refreshLoja() {
     return `<div class="cat" id="cat-${i}" style="margin-top:18px;scroll-margin-top:80px">${esc(k)}</div>${itens.map((p) => cardProd(p)).join("")}`;
   }).join("");
   c.innerHTML = bannerCombos + (l.aberto ? "" : `<div class="card sand"><div class="col"><b>Loja fechada agora</b><span style="font-size:13px;color:var(--muted)">Você pode ver o cardápio, mas só consegue pedir quando ela abrir.</span></div></div>`)
-    + abas + secoes
+    + abas + secoes + (cats.length ? `<div style="height:70vh" aria-hidden="true"></div>` : "")
     + (cats.length || combos.length ? "" : `<div class="empty">Esta loja ainda não tem itens no cardápio.</div>`);
   pintaAbas();
   const n = S.cart.rid === l.id ? qtdTotal() : 0;
@@ -649,7 +650,6 @@ const ações = {
     const el = document.getElementById("cat-" + t.dataset.i); if (!el) return;
     const y = el.getBoundingClientRect().top + window.scrollY - 76;
     S._forca = +t.dataset.i; pintaAbas();
-    clearTimeout(S._forcaT); S._forcaT = setTimeout(() => { S._forca = null; pintaAbas(); }, 900);
     window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
   },
   prod: (t) => { S.prodId = t.dataset.id; S.qtdProd = 1; render(); window.scrollTo(0, 0); },
