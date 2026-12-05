@@ -435,8 +435,8 @@ function cardLoja(l, d) {
   return `<button class="loja ${l.aberto ? "" : "fech"}" data-act="loja" data-id="${esc(l.id)}">
     <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="col"><span class="nome">${esc(l.nome)}</span>
-      <span class="meta">${l.aberto ? "Aberta" : "Fechada agora"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? "Frete grátis" : money(l.taxaEntrega)}</span>
-      ${promo}${freteGratis(l) ? `<span class="tag fg">Frete grátis</span>` : ""}${dist}</div></button>`;
+      <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : money(l.taxaEntrega)}</span>
+      ${promo}${dist}</div></button>`;
 }
 
 // ---------- loja ----------
