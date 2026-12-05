@@ -139,7 +139,6 @@ async function aberturaMascote() {
       <div class="fm-m" id="fmm"><div class="fm-y" id="fmy"><div class="fm-s" id="fms"><img src="mascote.png" alt="Fominhass" draggable="false"><i class="olho" style="left:38.7%;top:62.5%"><b></b></i><i class="olho" style="left:63.9%;top:55.9%"><b></b></i></div></div></div>
       <div class="fm-nome" id="fmn">${NOME_LETRAS.map((c) => `<span>${c}</span>`).join("")}</div>
       <svg class="fm-sub" id="fmsub" viewBox="0 0 300 20"><path pathLength="1" d="M6 13Q150 -1 294 9"/></svg>
-      <i class="fa f1" id="fa1"></i><i class="fa f2" id="fa2"></i><i class="fa f3" id="fa3"></i>
     </div>
     <div class="fm-barra"><div class="bar"></div></div><div class="skip" style="color:#ffffffb3">toque para pular</div></div>`;
   const vivo = () => S.fase === "intro" && document.getElementById("fm");
@@ -178,7 +177,6 @@ async function aberturaMascote() {
   await espera(300); if (!vivo()) return;
   s.animate([{ transform: "scale(1) rotate(0)" }, { transform: "scale(1.16) rotate(-5deg)", offset: .35 }, { transform: "scale(1.08) rotate(4deg)", offset: .7 }, { transform: "scale(1) rotate(0)" }], { duration: 700, easing: "ease-in-out" });
   document.getElementById("fmsub")?.classList.add("on");
-  ["fa1", "fa2", "fa3"].forEach((id, k) => setTimeout(() => document.getElementById(id)?.classList.add("on"), 80 * k));
   await espera(1300);
 }
 async function abertura() {
