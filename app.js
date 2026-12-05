@@ -1,4 +1,4 @@
-// Pede Já — app do cliente
+// Fominhass — app do cliente
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword,
@@ -57,12 +57,12 @@ document.head.appendChild(_st);
 document.addEventListener("error", (e) => { if (e.target && e.target.dataset && e.target.dataset.fb) e.target.remove(); }, true);
 
 // ---------- desenhos ----------
-const LOGO = (n = 38) => `<svg viewBox="0 0 120 120" width="${n}" height="${n}" aria-hidden="true"><circle cx="60" cy="60" r="60" fill="#FF4438"/><g fill="none" stroke="#FFF4E8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"><polyline points="36,38 56,60 36,82" opacity="0.5"/><polyline points="62,38 82,60 62,82"/></g></svg>`;
+const LOGO = (n = 38) => `<img src="mascote.png" alt="" height="${n}" style="width:auto;display:block">`;
 const USE = (id, cls = "") => `<svg viewBox="0 0 200 160" class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
 const SVG_PRATO = `<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="#fff" stroke="#EDE5D6" stroke-width="4"/><circle cx="60" cy="60" r="38" fill="none" stroke="#EDE5D6" stroke-width="2"/><path d="M30 66 q0 -28 28 -28 v28 z" fill="#FFF4E8" stroke="#E8DCC6" stroke-width="2"/><ellipse cx="78" cy="48" rx="14" ry="10" fill="#6B3F26"/><path d="M62 74 q14 -10 30 0 q4 14 -14 16 q-18 0 -16 -16z" fill="#B4472F"/><circle cx="40" cy="82" r="9" fill="#4CAF50"/><circle cx="46" cy="86" r="5" fill="#E04B3A"/></svg>`;
-const SVG_BEBIDA = `<svg viewBox="0 0 120 120"><path d="M70 6 L76 30" stroke="#101828" stroke-width="5" stroke-linecap="round"/><rect x="30" y="28" width="60" height="9" rx="4" fill="#101828"/><path d="M34 37 H86 L80 106 Q79 112 73 112 H47 Q41 112 40 106 Z" fill="#FF4438"/><path d="M36 56 H84 L82 72 H38 Z" fill="#FFF4E8"/><g fill="#fff" opacity=".7"><rect x="46" y="44" width="12" height="10" rx="2" transform="rotate(-8 52 49)"/><rect x="64" y="42" width="12" height="10" rx="2" transform="rotate(10 70 47)"/></g></svg>`;
-const SVG_BAG = `<svg viewBox="0 0 120 120"><path d="M42 30 q0 -16 18 -16 q18 0 18 16" fill="none" stroke="#101828" stroke-width="6" stroke-linecap="round"/><rect x="12" y="26" width="96" height="30" rx="10" fill="#E03A2F"/><rect x="12" y="48" width="96" height="58" rx="10" fill="#FF4438"/><rect x="12" y="48" width="96" height="8" fill="#E03A2F"/><circle cx="60" cy="80" r="17" fill="#FFF4E8"/><g fill="none" stroke="#FF4438" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><polyline points="52,72 60,80 52,88" opacity=".5"/><polyline points="62,72 70,80 62,88"/></g></svg>`;
-const SVG_MOTO = `<svg viewBox="0 0 120 80"><circle cx="24" cy="62" r="12" fill="#101828"/><circle cx="24" cy="62" r="5" fill="#FFF4E8"/><circle cx="92" cy="62" r="12" fill="#101828"/><circle cx="92" cy="62" r="5" fill="#FFF4E8"/><path d="M24 62 L44 46 H74 L92 62 M70 46 L80 28 H92" fill="none" stroke="#5B6272" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><rect x="2" y="26" width="30" height="26" rx="5" fill="#FF4438"/><rect x="2" y="26" width="30" height="7" rx="3" fill="#E03A2F"/><circle cx="55" cy="14" r="8" fill="#101828"/><path d="M52 24 L54 44 H70 L72 30 L84 30" fill="none" stroke="#101828" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const SVG_BEBIDA = `<svg viewBox="0 0 120 120"><path d="M70 6 L76 30" stroke="#16324A" stroke-width="5" stroke-linecap="round"/><rect x="30" y="28" width="60" height="9" rx="4" fill="#16324A"/><path d="M34 37 H86 L80 106 Q79 112 73 112 H47 Q41 112 40 106 Z" fill="#FC5B00"/><path d="M36 56 H84 L82 72 H38 Z" fill="#FFF4E8"/><g fill="#fff" opacity=".7"><rect x="46" y="44" width="12" height="10" rx="2" transform="rotate(-8 52 49)"/><rect x="64" y="42" width="12" height="10" rx="2" transform="rotate(10 70 47)"/></g></svg>`;
+const SVG_BAG = `<svg viewBox="0 0 120 120"><path d="M42 30 q0 -16 18 -16 q18 0 18 16" fill="none" stroke="#16324A" stroke-width="6" stroke-linecap="round"/><rect x="12" y="26" width="96" height="30" rx="10" fill="#D94E00"/><rect x="12" y="48" width="96" height="58" rx="10" fill="#FC5B00"/><rect x="12" y="48" width="96" height="8" fill="#D94E00"/><circle cx="60" cy="80" r="17" fill="#FFF4E8"/><image href="mascote.png" x="49" y="64" width="22" height="27.5"/></svg>`;
+const SVG_MOTO = `<svg viewBox="0 0 120 80"><circle cx="24" cy="62" r="12" fill="#16324A"/><circle cx="24" cy="62" r="5" fill="#FFF4E8"/><circle cx="92" cy="62" r="12" fill="#16324A"/><circle cx="92" cy="62" r="5" fill="#FFF4E8"/><path d="M24 62 L44 46 H74 L92 62 M70 46 L80 28 H92" fill="none" stroke="#5B6272" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><rect x="2" y="26" width="30" height="26" rx="5" fill="#FC5B00"/><rect x="2" y="26" width="30" height="7" rx="3" fill="#D94E00"/><circle cx="55" cy="14" r="8" fill="#16324A"/><path d="M52 24 L54 44 H70 L72 30 L84 30" fill="none" stroke="#16324A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON = {
   selo: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"/><path d="M8.6 14.3L7 22l5-3 5 3-1.6-7.7"/><path d="M12 6.3l.9 1.9 2 .3-1.5 1.4.4 2-1.8-1-1.8 1 .4-2-1.5-1.4 2-.3z"/></svg>`,
   inicio: `<svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10H3z"/><path d="M9 21v-6h6v6"/></svg>`,
@@ -74,8 +74,8 @@ const ICON = {
   check: `<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>`,
 };
 const CATS = [
-  { k: "lanche", nome: "Lanches", bg: "#FF4438", art: "f-burger" },
-  { k: "pizza", nome: "Pizza", bg: "#101828", art: "f-pizza" },
+  { k: "lanche", nome: "Lanches", bg: "#FC5B00", art: "f-burger" },
+  { k: "pizza", nome: "Pizza", bg: "#16324A", art: "f-pizza" },
   { k: "porc", nome: "Porções", bg: "#F1E4D0", art: "f-fries" },
   { k: "doce", nome: "Doces", bg: "#FFC21A", art: "f-shake" },
 ];
@@ -132,14 +132,57 @@ const qtdTotal = () => S.cart.itens.reduce((s, i) => s + i.qtd, 0);
 const timers = [];
 const espera = (ms) => new Promise((ok) => timers.push(setTimeout(ok, ms)));
 function fimIntro() { timers.forEach(clearTimeout); S.fase = "app"; render(); }
-const LETRAS = `<svg viewBox="250 -85 690 270" width="240" height="94" role="img" aria-label="pede já"><g fill="none" stroke-width="24" transform="translate(260,0)"><g stroke="#101828"><path class="d d1" pathLength="1" d="M12 -20V100M12 -8H46A34 34 0 0 1 46 60H12"/><g transform="translate(116,0)"><path class="d d2" pathLength="1" d="M88 50A38 38 0 1 0 76.9 76.9"/><path class="d d2" pathLength="1" d="M12 50H98.5"/></g><g transform="translate(232,0)"><circle class="d d3" pathLength="1" cx="50" cy="50" r="38"/><path class="d d3" pathLength="1" d="M88 -70V100"/></g><g transform="translate(348,0)"><path class="d d4" pathLength="1" d="M88 50A38 38 0 1 0 76.9 76.9"/><path class="d d4" pathLength="1" d="M12 50H98.5"/></g></g><g stroke="#FF4438"><g transform="translate(478,0)"><path class="d d5" pathLength="1" d="M60 -20V50A38 38 0 0 1 22 88"/></g><g transform="translate(566,0)"><circle class="d d6" pathLength="1" cx="50" cy="50" r="38"/><path class="d d6" pathLength="1" d="M88 0V100"/><path class="acc" d="M44 -26L76 -66" stroke-width="20"/></g></g></g></svg>`;
+const NOME_LETRAS = "Fominhass".split("");
+async function aberturaMascote() {
+  app.innerHTML = `<div class="intro intro-azul" data-act="pular">
+    <div class="fm" id="fm">
+      <div class="fm-m" id="fmm"><div class="fm-y" id="fmy"><div class="fm-s" id="fms"><img src="mascote.png" alt="Fominhass" draggable="false"><i class="olho" style="left:38.7%;top:62.5%"><b></b></i><i class="olho" style="left:63.9%;top:55.9%"><b></b></i></div></div></div>
+      <div class="fm-nome" id="fmn">${NOME_LETRAS.map((c) => `<span>${c}</span>`).join("")}</div>
+      <svg class="fm-sub" id="fmsub" viewBox="0 0 300 20"><path pathLength="1" d="M6 13Q150 -1 294 9"/></svg>
+      <i class="fa f1" id="fa1"></i><i class="fa f2" id="fa2"></i><i class="fa f3" id="fa3"></i>
+    </div>
+    <div class="fm-barra"><div class="bar"></div></div><div class="skip" style="color:#ffffffb3">toque para pular</div></div>`;
+  const vivo = () => S.fase === "intro" && document.getElementById("fm");
+  try { await Promise.race([document.fonts.load("italic 700 56px Poppins"), espera(1500)]); } catch (e) {}
+  if (!vivo()) return;
+  const fm = document.getElementById("fm"), m = document.getElementById("fmm"), y = document.getElementById("fmy"), s = document.getElementById("fms");
+  const letras = [...document.getElementById("fmn").children];
+  const box = fm.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+  const alvo = letras.map((el) => { const r = el.getBoundingClientRect(); return { x: r.left - box.left + r.width / 2 - mw / 2, y: r.top - box.top + 12 - mh }; });
+  const centro = (box.width - mw) / 2, repouso = alvo[0].y - 16;
+  const ease1 = "cubic-bezier(.2,.6,.4,1)", ease2 = "cubic-bezier(.6,0,.8,.4)";
+  const pula = (x0, x1, yy0, yy1, alt, dur) => {
+    m.animate([{ transform: `translateX(${x0}px)` }, { transform: `translateX(${x1}px)` }], { duration: dur, easing: "linear", fill: "forwards" });
+    y.animate([{ transform: `translateY(${yy0}px)`, easing: ease1 }, { transform: `translateY(${Math.min(yy0, yy1) - alt}px)`, offset: .5, easing: ease2 }, { transform: `translateY(${yy1}px)` }], { duration: dur, fill: "forwards" });
+  };
+  const amassa = () => s.animate([{ transform: "scale(1.14,.84)" }, { transform: "scale(.96,1.06)", offset: .55 }, { transform: "scale(1)" }], { duration: 220, easing: "ease-out" });
+  m.style.transform = `translateX(${-mw - 40}px)`; y.style.transform = `translateY(${alvo[0].y}px)`;
+  let x = -mw - 40, yy = alvo[0].y;
+  const DUR = 270;
+  for (let i = 0; i < letras.length; i++) {
+    if (!vivo()) return;
+    pula(x, alvo[i].x, yy, alvo[i].y, i === 0 ? 70 : 46, i === 0 ? 420 : DUR);
+    const dur = i === 0 ? 420 : DUR;
+    espera(dur * 0.5).then(() => { if (vivo()) letras[i].animate([{ opacity: 0, transform: "translateY(-16px) scale(.6)" }, { opacity: 1, transform: "translateY(3px) scale(1.08)", offset: .7 }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out", fill: "forwards" }); });
+    await espera(dur); if (!vivo()) return;
+    amassa(); x = alvo[i].x; yy = alvo[i].y;
+  }
+  await espera(160); if (!vivo()) return;
+  pula(x, centro, yy, repouso, 80, 560); x = centro; yy = repouso;
+  await espera(560); if (!vivo()) return;
+  amassa();
+  await espera(250); if (!vivo()) return;
+  const olhos = [...document.querySelectorAll(".olho b")];
+  const pisca = () => olhos.forEach((b) => b.animate([{ transform: "scaleY(1)" }, { transform: "scaleY(.08)", offset: .45 }, { transform: "scaleY(1)" }], { duration: 260 }));
+  pisca(); await espera(520); if (!vivo()) return; pisca();
+  await espera(300); if (!vivo()) return;
+  s.animate([{ transform: "scale(1) rotate(0)" }, { transform: "scale(1.16) rotate(-5deg)", offset: .35 }, { transform: "scale(1.08) rotate(4deg)", offset: .7 }, { transform: "scale(1) rotate(0)" }], { duration: 700, easing: "ease-in-out" });
+  document.getElementById("fmsub")?.classList.add("on");
+  ["fa1", "fa2", "fa3"].forEach((id, k) => setTimeout(() => document.getElementById(id)?.classList.add("on"), 80 * k));
+  await espera(1300);
+}
 async function abertura() {
-  app.innerHTML = `<div class="intro" data-act="pular" style="gap:30px">
-    <svg viewBox="0 0 120 120" width="128" height="128" role="img" aria-label="Pede Já"><circle class="sym-circle" cx="60" cy="60" r="60" fill="#FF4438"/><g fill="none" stroke="#FFF4E8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"><polyline class="chev1" points="36,38 56,60 36,82" opacity="0.5" style="opacity:0"/><polyline class="chev2" points="62,38 82,60 62,82"/></g></svg>
-    ${LETRAS}
-    <div style="width:120px;height:4px;border-radius:2px;background:#F1E4D0;overflow:hidden;margin-top:18px"><div class="bar" style="width:100%;height:100%;border-radius:2px;background:#FF4438"></div></div>
-    <div class="skip">toque para pular</div></div>`;
-  await espera(3500); if (S.fase !== "intro") return;
+  await aberturaMascote(); if (S.fase !== "intro") return;
   const foods = [USE("f-burger"), USE("f-pizza"), SVG_PRATO, SVG_BEBIDA];
   app.innerHTML = `<div class="intro" data-act="pular"><div class="stage">
     ${foods.map((f, i) => `<div class="food" id="fd${i}">${f}</div>`).join("")}
@@ -279,7 +322,7 @@ function refresh(tudo) {
 function viewAuth() {
   const cad = S.authMode === "cadastro", d = S.draft;
   app.innerHTML = `<div class="center">
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">${LOGO(52)}<div><div class="brand" style="font-size:26px">Pede Já</div><div style="font-size:12px;color:var(--muted);font-weight:600">Tá com fome? Pede Já!</div></div></div>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">${LOGO(52)}<div><div class="brand" style="font-size:26px">Fominhass</div><div style="font-size:12px;color:var(--muted);font-weight:600">Bora pedir uma hoje?</div></div></div>
     <div class="tabs2"><button class="chip ${cad ? "" : "on"}" data-act="modo" data-modo="entrar">Entrar</button><button class="chip ${cad ? "on" : ""}" data-act="modo" data-modo="cadastro">Criar conta</button></div>
     <form id="${cad ? "f-cadastro" : "f-entrar"}" autocomplete="on">
       ${cad ? `<label>Nome de usuário</label><input class="inp" name="usuario" required minlength="3" maxlength="20" value="${esc(d.usuario)}" placeholder="Como quer ser chamado?">` : ""}
@@ -325,9 +368,9 @@ function viewInicioBase() {
   const n = S.cart.itens.length ? qtdTotal() : 0;
   return `<div class="topo"><div class="col"><span>Entregar em</span><span>${esc(S.perfil.endereco || (hasLoc(S.perfil) ? "Localização salva" : "Defina no Perfil"))}</span></div>
     <button class="sacola-ic" data-act="ver-sacola" aria-label="Abrir sacola">${ICON.bag}${n ? `<span class="badge">${n}</span>` : ""}</button></div>
-  <div class="hero-t">Tá com fome?<br>Pede <span>Já</span>!</div>
+  <div class="hero-t">Tá com fome?<br>Pede no <span>Fominhass</span>!</div>
   <div class="busca">${ICON.search}<input id="busca" type="search" placeholder="Buscar restaurante ou prato" value="${esc(S.busca)}" autocomplete="off"></div>
-  <div class="hero-win"><div class="hero-trk" id="htrk" style="transform:translateX(-${S.hslide * 100}%)">${FOTOS.map((f) => `<div class="hs" style="background:${esc(f.bg || "#FF4438")}">${f.art ? `<span class="hart">${f.art.startsWith("<") ? f.art : USE(f.art)}</span>` : `<span class="hart">${SVG_PRATO}</span>`}${f.src ? `<img src="${esc(f.src)}" alt="" data-fb="1">` : ""}<div class="hov"><b>${esc(f.t)}</b>${f.s ? `<span>${esc(f.s)}</span>` : ""}</div></div>`).join("")}</div></div>
+  <div class="hero-win"><div class="hero-trk" id="htrk" style="transform:translateX(-${S.hslide * 100}%)">${FOTOS.map((f) => `<div class="hs" style="background:${esc(f.bg || "#FC5B00")}">${f.art ? `<span class="hart">${f.art.startsWith("<") ? f.art : USE(f.art)}</span>` : `<span class="hart">${SVG_PRATO}</span>`}${f.src ? `<img src="${esc(f.src)}" alt="" data-fb="1">` : ""}<div class="hov"><b>${esc(f.t)}</b>${f.s ? `<span>${esc(f.s)}</span>` : ""}</div></div>`).join("")}</div></div>
   <div class="dots" id="hdots">${FOTOS.map((_, i) => `<i class="${i === S.hslide ? "on" : ""}" data-act="hslide" data-i="${i}"></i>`).join("")}</div>
   <div id="banner"></div>
   <button class="sacola" data-act="sacola">${SVG_BAG}<span>Sacola Pronta</span></button>
@@ -479,7 +522,7 @@ function refreshLoja() {
   if (slot) {
     const pt = pontosDaLoja(l);
     slot.innerHTML = (l.pontosAtivo === true && !l.pontosEncerrado) || pt.saldo > 0
-      ? `<button data-act="pontos" style="display:inline-flex;align-items:center;gap:8px;background:#7B4B2A;color:#fff;font-weight:600;font-size:14px;padding:10px 16px;border-radius:999px;margin:2px 0 6px">${ICON.selo}<span>Meus pontos · ${pt.saldo} pts</span></button>` : "";
+      ? `<button data-act="pontos" style="display:inline-flex;align-items:center;gap:8px;background:#2B5D8E;color:#fff;font-weight:600;font-size:14px;padding:10px 16px;border-radius:999px;margin:2px 0 6px">${ICON.selo}<span>Meus pontos · ${pt.saldo} pts</span></button>` : "";
   }
   const n = S.cart.rid === l.id ? qtdTotal() : 0;
   document.getElementById("cartbar").innerHTML = n ? `<button class="barra-sac" data-act="ver-sacola"><span>Ver sacola · ${n}</span><b>${money(subtotal())}</b></button>` : "";
@@ -500,7 +543,7 @@ function viewPontos() {
   const stRes = { pendente: "Aguardando a loja", entregue: "Entregue", recusado: "Recusado (pontos devolvidos)" };
   app.innerHTML = `<div class="cab"><button class="voltar line" data-act="voltar" aria-label="Voltar">${ICON.back}</button><span class="t">meus pontos</span></div>
   <div class="page">
-    <div class="card" style="text-align:center;padding:22px 16px;background:#7B4B2A;color:#fff;border:0">
+    <div class="card" style="text-align:center;padding:22px 16px;background:#2B5D8E;color:#fff;border:0">
       <div style="font-size:13px;opacity:.85;font-weight:600">${esc(l.nome)}</div>
       <div style="font-family:'Unbounded',sans-serif;font-weight:700;font-size:44px;line-height:1.1;margin:6px 0">${pt.saldo}</div>
       <div style="font-size:14px;font-weight:600">pontos</div>
@@ -647,7 +690,7 @@ function viewPedido(soAtualiza) {
   app.innerHTML = `<div class="cab"><button class="voltar line" data-act="voltar" aria-label="Voltar">${ICON.back}</button><span class="t">seu pedido</span></div>
     <div class="page"><div class="cartao-st ${rec ? "rec" : ""}"><span class="a">Pedido #${esc(p.id.slice(-5).toUpperCase())} · ${esc(l ? l.nome : "Loja")}</span><span class="b">${esc(nomeSt)}</span>
       <span class="c">${rec ? "A loja não pôde atender este pedido. Tente outra loja ou fale com ela." : p.status === "entregue" ? "Pedido entregue" : l && l.tempoPreparo ? "Previsão de entrega: " + esc(l.tempoPreparo) : "Total " + money(p.total)}</span>
-      <svg viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="#FFF4E8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"><polyline points="36,38 56,60 36,82"/><polyline points="62,38 82,60 62,82"/></g></svg></div>
+      <svg viewBox="0 0 120 120" aria-hidden="true"><image href="mascote.png" x="24" y="10" width="72" height="90"/></svg></div>
       ${rec ? "" : `<div class="tl">${tl}</div>`}
       ${blocoAvaliar(p, l)}
       <div class="card" style="margin-top:22px"><div class="itens" style="margin:0">${(p.itens || []).map((i) => `${esc(i.qtd)}x ${esc(i.nome)}`).join("<br>")}</div>
