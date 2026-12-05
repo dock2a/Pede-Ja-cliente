@@ -370,7 +370,7 @@ function blocoTelefone() {
 }
 function blocoCpf() {
   return `<label>CPF</label><input class="inp" name="cpf" inputmode="numeric" required maxlength="14" autocomplete="off" value="${esc(S.draft.cpf || "")}" placeholder="000.000.000-00">
-    <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Usamos o CPF só para segurança: evitar contas repetidas e proteger o cupom do 1º pedido. Ele fica guardado de forma protegida e as lojas não veem.</p>`;
+    <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Usamos o CPF apenas para evitar contas repetidas no app.</p>`;
 }
 const telefoneOk = (t) => { const n = String(t || "").replace(/\D/g, ""); return n.length === 10 || n.length === 11; };
 function viewVerificar() {
