@@ -93,6 +93,19 @@ textarea.inp{height:64px;padding:14px 16px;resize:none}
 .bag-nome.on{opacity:1}
 
 
+.tag.cp{background:#FFC61A;color:#3A2A00}.chp.cp{background:#FFC61A;color:#3A2A00;border-color:#FFC61A}
+.bv{position:fixed;inset:0;z-index:60;background:#16324Acc;display:flex;align-items:center;justify-content:center;padding:24px;animation:bvf .3s ease-out}
+.bv-card{background:var(--cream);border-radius:32px;padding:26px 24px 24px;max-width:340px;width:100%;text-align:center;animation:bvp .6s cubic-bezier(.3,1.5,.5,1)}
+.bv-card h2{font-family:'Unbounded',sans-serif;font-weight:700;font-size:20px;letter-spacing:-.5px;color:var(--navy);margin:10px 0 8px}
+.bv-card .btn-add{width:100%;justify-content:center;margin:0}
+.bv-card p{font-size:15px;color:var(--navy);line-height:1.4;margin-bottom:18px}
+.bv-m{position:relative;width:104px;height:130px;margin:-60px auto 0;animation:bvj 1.6s ease-in-out .5s infinite}
+.bv-m img{width:100%;height:100%;display:block}
+.bv-m .olho b{animation:bvb 3.2s infinite}
+@keyframes bvf{from{opacity:0}to{opacity:1}}
+@keyframes bvp{from{opacity:0;transform:translateY(40px) scale(.85)}to{opacity:1;transform:none}}
+@keyframes bvj{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes bvb{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}
 /* ---------- abertura Fominhass ---------- */
 .intro-azul{background:#2B5D8E}
 .fm{position:relative;width:320px;height:250px}

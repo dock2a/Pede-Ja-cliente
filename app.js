@@ -124,6 +124,10 @@ function toast(msg) {
 }
 const lojaPorId = (id) => S.lojas.find((l) => l.id === id);
 const freteGratis = (l) => l && (l.freteGratis === true || (l.taxaEntrega !== undefined && Number(l.taxaEntrega) === 0));
+const CUPOM_BV = 10;
+const cupomLivre = () => S.pedidosOk === true && !S.pedidos.some((p) => p.status !== "recusado");
+const cupomDe = (l) => !!(l && l.cupomBoasVindas === true && cupomLivre());
+const descontoDe = (sub, l) => (cupomDe(l) ? Math.min(CUPOM_BV, sub) : 0);
 const taxaDe = (l) => (freteGratis(l) ? 0 : Number(l && l.taxaEntrega) || 0);
 const subtotal = () => S.cart.itens.reduce((s, i) => s + i.preco * i.qtd, 0);
 const qtdTotal = () => S.cart.itens.reduce((s, i) => s + i.qtd, 0);
@@ -254,6 +258,7 @@ function ligar(uid) {
   }, falha));
   S.unsubs.push(onSnapshot(query(collection(db, "orders"), where("clienteId", "==", uid)), (s) => {
     S.pedidos = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => millis(b.createdAt) - millis(a.createdAt));
+    S.pedidosOk = true;
     refresh();
   }, falha));
 }
@@ -261,7 +266,7 @@ function falha(e) { console.error(e); toast("Não consegui carregar. Verifique a
 
 onAuthStateChanged(auth, async (u) => {
   desligar(); fechaLoja(); S.pedidoId = null; S.sacolaTela = false;
-  S.user = u; S.perfil = null; S.needPerfil = false; S.fatal = ""; S.lojas = []; S.pedidos = []; S.resgates = []; S.avals = []; S.av = {}; S.pontosTela = false;
+  S.user = u; S.pedidosOk = false; S.perfil = null; S.needPerfil = false; S.fatal = ""; S.lojas = []; S.pedidos = []; S.resgates = []; S.avals = []; S.av = {}; S.pontosTela = false;
   if (!u) { S.loading = false; render(); return; }
   S.loading = true; render();
   try {
@@ -436,7 +441,7 @@ function cardLoja(l, d) {
     <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="col"><span class="nome">${esc(l.nome)}</span>
       <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : money(l.taxaEntrega)}</span>
-      ${promo}${dist}</div></button>`;
+      ${cupomDe(l) ? `<span class="tag cp">🎟 R$ ${CUPOM_BV} no 1º pedido</span>` : ""}${promo}${dist}</div></button>`;
 }
 
 // ---------- loja ----------
@@ -469,7 +474,7 @@ function viewLoja() {
     })()}</div>
     <div class="sheet-top"><div class="nome">${esc(l.nome)}</div>
       <div class="meta">${l.tipo ? esc(l.tipo) + " · " : ""}${l.endereco ? esc(l.endereco) : "Peça direto da loja"}</div>
-      <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : "Fechada agora"}</span>${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
+      <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : "Fechada agora"}</span>${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}${cupomDe(l) ? `<span class="chp cp">🎟 R$ ${CUPOM_BV} no 1º pedido</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
       <div id="pt-slot"></div><div id="content"></div></div></div><div id="cartbar"></div>`;
   refreshLoja();
 }
@@ -616,9 +621,9 @@ function viewSacola() {
         <div class="h3">Observação (opcional)</div>
         <textarea class="inp" name="obs" maxlength="200" placeholder="Ex.: sem cebola"></textarea>
       </form>
-      <div class="card" id="cart-calc" style="margin-top:18px">${calcHtml(subtotal(), taxaDe(l))}</div>
+      <div class="card" id="cart-calc" style="margin-top:18px">${calcHtml(subtotal(), taxaDe(l), descontoDe(subtotal(), l))}</div>
       ${l.aberto ? "" : `<div class="err">A loja está fechada agora. Você só consegue pedir quando ela abrir.</div>`}</div>
-    <div class="rodape"><button class="btn-add" type="submit" form="f-pedido" ${l.aberto ? "" : "disabled"}><span>${l.aberto ? "Fazer pedido" : "Loja fechada"}</span><span id="rod-tot">${money(subtotal() + taxaDe(l))}</span></button></div>`;
+    <div class="rodape"><button class="btn-add" type="submit" form="f-pedido" ${l.aberto ? "" : "disabled"}><span>${l.aberto ? "Fazer pedido" : "Loja fechada"}</span><span id="rod-tot">${money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l))}</span></button></div>`;
 }
 function linhasCarrinho() {
   return S.cart.itens.map((i) => {
@@ -627,13 +632,13 @@ function linhasCarrinho() {
     <div class="dir"><span>${money(i.preco * i.qtd)}</span><div class="mini"><button data-act="menos" data-id="${esc(i.id)}">−</button><span>${i.qtd}</span><button data-act="mais" data-id="${esc(i.id)}">+</button></div></div></div>`;
   }).join("");
 }
-const calcHtml = (sub, taxa) => `<div class="tot-l"><span>Itens</span><span>${money(sub)}</span></div><div class="tot-l" style="margin-top:6px"><span>Entrega</span><span>${taxa ? money(taxa) : "Grátis"}</span></div><div class="tot-g" style="margin-top:10px"><span>Total</span><span>${money(sub + taxa)}</span></div>`;
+const calcHtml = (sub, taxa, desc = 0) => `<div class="tot-l"><span>Itens</span><span>${money(sub)}</span></div><div class="tot-l" style="margin-top:6px"><span>Entrega</span><span>${taxa ? money(taxa) : "Grátis"}</span></div>${desc ? `<div class="tot-l" style="margin-top:6px;color:#1D7A44;font-weight:600"><span>🎟 Cupom de boas-vindas</span><span>− ${money(desc)}</span></div>` : ""}<div class="tot-g" style="margin-top:10px"><span>Total</span><span>${money(sub + taxa - desc)}</span></div>`;
 function attSacola() {
   const l = lojaPorId(S.cart.rid);
   if (!l || !S.cart.itens.length) { S.sacolaTela = false; return render(); }
   document.getElementById("cart-itens").innerHTML = linhasCarrinho();
-  document.getElementById("cart-calc").innerHTML = calcHtml(subtotal(), taxaDe(l));
-  const r = document.getElementById("rod-tot"); if (r) r.textContent = money(subtotal() + taxaDe(l));
+  document.getElementById("cart-calc").innerHTML = calcHtml(subtotal(), taxaDe(l), descontoDe(subtotal(), l));
+  const r = document.getElementById("rod-tot"); if (r) r.textContent = money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l));
 }
 
 // ---------- pedidos ----------
@@ -725,6 +730,7 @@ const guardaDraft = () => {
   const d = Object.fromEntries(new FormData(f)); delete d.senha; S.draft = { ...S.draft, ...d };
 };
 const ações = {
+  "bv-fechar": () => { const b = document.getElementById("bv"); if (b) b.remove(); },
   pular: () => fimIntro(),
   modo: (t) => { guardaDraft(); S.authMode = t.dataset.modo; S.erro = ""; viewAuth(); },
   view: (t) => { S.view = t.dataset.v; S.erro = ""; refresh(true); window.scrollTo(0, 0); },
@@ -829,6 +835,25 @@ const ações = {
     salvaCart(); attSacola();
   },
 };
+
+// ---------- boas-vindas com cupom ----------
+function mostraBoasVindas() {
+  if (document.getElementById("bv")) return;
+  const d = document.createElement("div"); d.id = "bv"; d.className = "bv";
+  d.innerHTML = `<div class="bv-card"><div class="bv-m"><img src="mascote.png" alt="" draggable="false"><i class="olho" style="left:38.7%;top:62.5%"><b></b></i><i class="olho" style="left:63.9%;top:55.9%"><b></b></i></div>
+    <h2>Bem-vindo ao Fominhass!</h2>
+    <p>Seu 1º pedido tem <b>R$ ${CUPOM_BV} de desconto</b> nas lojas com o selo <b>🎟</b>.</p>
+    <button class="btn-add" data-act="bv-fechar"><span>Bora pedir!</span></button></div>`;
+  document.body.appendChild(d);
+}
+function chaveBV() { return "fm_bv_" + (S.user ? S.user.uid : ""); }
+setInterval(() => {
+  try {
+    if (S.fase !== "app" || !S.user || !S.perfil || S.needPerfil || S.lojaId || S.view !== "inicio") return;
+    if (!cupomLivre() || localStorage.getItem(chaveBV())) return;
+    localStorage.setItem(chaveBV(), "1"); mostraBoasVindas();
+  } catch (e) {}
+}, 1200);
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-act]"); if (!t) return;
   const f = ações[t.dataset.act]; if (f) f(t, e);
@@ -896,12 +921,13 @@ document.addEventListener("submit", async (e) => {
     if (!l || !l.aberto || !S.cart.itens.length) return toast("Essa loja não está recebendo pedidos agora.");
     if (!telefoneOk(d.telefone)) return toast("Digite um telefone válido, com DDD.");
     trava(true);
-    const sub = subtotal(), taxa = taxaDe(l);
+    const sub = subtotal(), taxa = taxaDe(l), desc = descontoDe(sub, l);
     const itens = S.cart.itens.map((i) => ({ produtoId: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco }));
     try {
       const ref = await addDoc(collection(db, "orders"), {
         restaurantId: l.id, clienteId: S.user.uid, clienteNome: S.perfil.usuario, clienteTelefone: d.telefone.trim(),
-        endereco: d.endereco.trim(), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa,
+        endereco: d.endereco.trim(), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa - desc,
+        ...(desc ? { desconto: desc, cupom: { tipo: "boas-vindas", valor: desc, loja: desc / 2, plataforma: desc / 2 } } : {}),
         pagamento: d.pagamento, obs: (d.obs || "").trim(), status: "novo", createdAt: serverTimestamp(),
         brindes: S.resgates.filter((r) => r.rid === l.id && r.status === "pendente").map((r) => ({ resgateId: r.id, nome: r.nome })),
       });
