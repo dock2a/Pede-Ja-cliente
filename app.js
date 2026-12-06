@@ -127,7 +127,13 @@ const freteGratis = (l) => l && (l.freteGratis === true || (l.taxaEntrega !== un
 const CUPOM_BV = 10, CUPOM_MIN = 25;
 const IND_VALOR = 5;
 const primeiroPedido = () => S.pedidosOk === true && !S.pedidos.some((p) => p.status !== "recusado");
-const cupomLivre = () => primeiroPedido() && !S.descNegado && !!(S.perfil && S.perfil.cpfHash);
+// O de boas-vindas vale num pedido só e nunca junto com a indicação: serve se ainda não foi usado
+// (sem pedidos, ou só um pedido feito com desconto de indicação de amigo)
+const cupomLivre = () => {
+  if (S.pedidosOk !== true || S.descNegado || !(S.perfil && S.perfil.cpfHash)) return false;
+  const v = S.pedidos.filter((p) => p.status !== "recusado");
+  return v.length === 0 || (v.length === 1 && !v[0].cupom && !!v[0].indicacao && v[0].indicacao.tipo === "amigo");
+};
 const cupomDe = (l) => !!(l && l.cupomBoasVindas === true && cupomLivre());
 const indAmigoLivre = () => primeiroPedido() && S.indOk === true && !S.descNegado && !!(S.perfil && S.perfil.cpfHash && S.perfil.indicadoPor) && !S.indMinha;
 const creditoLivre = () => (S.indOk === true && !S.descNegado ? (S.indCred || []).find((c) => c.entregue === true && !(S.indUsos || []).includes(c.id)) || null : null);
@@ -137,11 +143,10 @@ const indDe = (sub) => {
   const c = creditoLivre(); return c ? { tipo: "credito", valor: IND_VALOR, ref: c.id } : null;
 };
 const descLinhas = (sub, l) => {
-  const out = [];
-  if (cupomDe(l) && sub >= CUPOM_MIN) out.push(["🎟 Cupom de boas-vindas", CUPOM_BV]);
-  const ind = indDe(sub);
-  if (ind) out.push([ind.tipo === "amigo" ? "🤝 Desconto de indicação" : "🤝 Crédito por amigo indicado", ind.valor]);
-  return out;
+  const ind = indDe(sub);   // só 1 desconto por pedido: a indicação tem prioridade
+  if (ind) return [[ind.tipo === "amigo" ? "🤝 Desconto de indicação" : "🤝 Crédito por amigo indicado", ind.valor]];
+  if (cupomDe(l) && sub >= CUPOM_MIN) return [["🎟 Cupom de boas-vindas", CUPOM_BV]];
+  return [];
 };
 const descontoDe = (sub, l) => descLinhas(sub, l).reduce((t, x) => t + x[1], 0);
 const dicaCupom = (sub, l) => ((cupomDe(l) || indAmigoLivre() || creditoLivre()) && sub < CUPOM_MIN ? `🎟 Você tem desconto! Faltam ${money(CUPOM_MIN - sub)} em itens para o pedido mínimo de R$ ${CUPOM_MIN}.` : "");
@@ -534,7 +539,7 @@ function cardLoja(l, d) {
     <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="col"><span class="nome">${esc(l.nome)}</span>
       <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : money(l.taxaEntrega)}</span>
-      ${cupomDe(l) ? `<span class="tag cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}${promo}${dist}</div></button>`;
+      ${cupomDe(l) && !indAmigoLivre() && !creditoLivre() ? `<span class="tag cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}${promo}${dist}</div></button>`;
 }
 
 // ---------- loja ----------
@@ -953,7 +958,7 @@ function mostraBoasVindas() {
   const d = document.createElement("div"); d.id = "bv"; d.className = "bv";
   d.innerHTML = `<div class="bv-card"><div class="bv-m"><img src="mascote.png" alt="" draggable="false"><i class="olho" style="left:38.7%;top:62.5%"><b></b></i><i class="olho" style="left:63.9%;top:55.9%"><b></b></i></div>
     <h2>Bem-vindo ao Fominhass!</h2>
-    <p>Seu 1º pedido tem <b>R$ ${CUPOM_BV} de desconto</b> nas lojas com o selo <b>🎟</b> (pedido mínimo de R$ ${CUPOM_MIN}).</p>
+    ${indAmigoLivre() ? `<p>Seu 1º pedido tem <b>R$ ${IND_VALOR} de desconto</b> pela indicação do seu amigo (pedido mínimo de R$ ${CUPOM_MIN}). O cupom de <b>R$ ${CUPOM_BV}</b> das lojas com o selo <b>🎟</b> vale no pedido seguinte.</p>` : `<p>Seu 1º pedido tem <b>R$ ${CUPOM_BV} de desconto</b> nas lojas com o selo <b>🎟</b> (pedido mínimo de R$ ${CUPOM_MIN}).</p>`}
     <button class="btn-add" data-act="bv-fechar"><span>Bora pedir!</span></button></div>`;
   document.body.appendChild(d);
 }
@@ -1042,7 +1047,7 @@ document.addEventListener("submit", async (e) => {
     if (!telefoneOk(d.telefone)) return toast("Digite um telefone válido, com DDD.");
     trava(true);
     const sub = subtotal(), taxa = taxaDe(l), desc = descontoDe(sub, l);
-    const bv = cupomDe(l) && sub >= CUPOM_MIN, ind = indDe(sub), tel = d.telefone.replace(/\D/g, "");
+    const ind = indDe(sub), bv = !ind && cupomDe(l) && sub >= CUPOM_MIN, tel = d.telefone.replace(/\D/g, "");
     const itens = S.cart.itens.map((i) => ({ produtoId: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco }));
     try {
       const ref = doc(collection(db, "orders"));
