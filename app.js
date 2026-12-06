@@ -399,11 +399,14 @@ function viewAuth() {
       ${cad ? `<label>Nome de usuário</label><input class="inp" name="usuario" required minlength="3" maxlength="20" value="${esc(d.usuario)}" placeholder="Como quer ser chamado?">` : ""}
       <label>E-mail</label><input class="inp" name="email" type="email" required autocomplete="email" value="${esc(d.email)}">
       <label>Senha</label><input class="inp" name="senha" type="password" required minlength="6" autocomplete="${cad ? "new-password" : "current-password"}" placeholder="Mínimo de 6 caracteres">
-      ${cad ? blocoLocal() + blocoTelefone() + blocoCpf() + blocoInd() : ""}
+      ${cad ? blocoLocal() + blocoTelefone() + blocoCpf() + blocoInd() + blocoAceite() : ""}
       ${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
       <button class="btn coral block big" style="margin-top:18px" type="submit">${cad ? "Criar minha conta" : "Entrar"}</button>
       ${cad ? "" : `<div style="text-align:center;margin-top:14px"><button type="button" class="link" data-act="esqueci">Esqueci minha senha</button></div>`}
     </form></div>`;
+}
+function blocoAceite() {
+  return `<label class="aceite" style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;font-size:13px;font-weight:500;line-height:1.4"><input type="checkbox" name="aceite" value="1" required style="width:20px;height:20px;margin-top:1px;flex:none"><span>Li e aceito os <a href="termos.html" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="termos.html#privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label>`;
 }
 function blocoLocal() {
   return `<label>Sua localização</label>
@@ -437,7 +440,7 @@ function viewVerificar() {
 function viewCompletar() {
   app.innerHTML = `<div class="center"><h1 class="brand" style="font-size:22px">Falta pouco</h1><p class="sub">Complete seu cadastro para pedir.</p>
     <form id="f-completar"><label>Nome de usuário</label><input class="inp" name="usuario" required minlength="3" maxlength="20" value="${esc(S.draft.usuario)}">
-    ${blocoLocal()}${blocoTelefone()}${blocoCpf()}${blocoInd()}${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
+    ${blocoLocal()}${blocoTelefone()}${blocoCpf()}${blocoInd()}${blocoAceite()}${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
     <button class="btn coral block big" style="margin-top:18px" type="submit">Salvar</button></form>
     <button class="btn line block" data-act="sair" style="margin-top:12px">Sair</button></div>`;
 }
@@ -823,6 +826,7 @@ function viewPerfil() {
     <button class="btn coral block big" style="margin-top:18px" type="submit">Salvar</button>
   </form>
   ${blocoIndicar()}
+  <p class="sub" style="margin-top:16px;text-align:center;font-size:13px"><a href="termos.html" target="_blank" rel="noopener">Termos de Uso</a> · <a href="termos.html#privacidade" target="_blank" rel="noopener">Política de Privacidade</a></p>
   <button class="btn line block" style="margin-top:12px" data-act="sair">Sair da conta</button>
   <p class="sub" style="margin-top:18px;text-align:center">${esc(S.user.email)}</p>`;
 }
@@ -1012,8 +1016,9 @@ document.addEventListener("submit", async (e) => {
     if (!telefoneOk(d.telefone)) { S.erro = "Digite um telefone válido, com DDD. Ex.: (11) 91234-5678."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
     S.draft.cpf = d.cpf; S.draft.ind = d.ind;
     if (!cpfValido(d.cpf)) { S.erro = "Digite um CPF válido (só números ou com pontos e traço)."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
+    if (!d.aceite) { S.erro = "Para continuar, marque que leu e aceita os Termos de Uso e a Política de Privacidade."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
     trava(true); S.erro = "";
-    const perfil = { usuario, telefone: d.telefone.trim(), telefoneConfirmado: false, ...dadosLocal(d) };
+    const perfil = { usuario, telefone: d.telefone.trim(), telefoneConfirmado: false, aceiteTermos: { versao: "2026-12-06", em: new Date().toISOString() }, ...dadosLocal(d) };
     if (f.id === "f-cadastro") {
       S.pendingPerfil = perfil; S.pendingCpf = cpfLimpo(d.cpf); S.pendingInd = d.ind;
       try {
