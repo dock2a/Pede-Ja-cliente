@@ -393,11 +393,33 @@ function viewCompletar() {
 }
 
 // ---------- início (igual ao layout + novidades) ----------
+const FRASES = [
+  ["Tá com fome?", "Pede no <span>Fominhass</span>!"],
+  ["Bateu a larica?", "Pede no <span>Fominhass</span>!"],
+  ["Barriga roncando?", "Chama o <span>Fominhass</span>!"],
+  ["Fome não espera!", "Pede no <span>Fominhass</span>!"],
+  ["Deu vontade?", "Pede no <span>Fominhass</span>!"],
+  ["Hoje o rango é", "no <span>Fominhass</span>!"],
+  ["Fome de quê hoje?", "Tem no <span>Fominhass</span>!"],
+  ["Sem fome? Duvido!", "Pede no <span>Fominhass</span>!"],
+];
+let fraseI = Math.floor(Math.random() * FRASES.length);
+const fraseHtml = () => FRASES[fraseI][0] + "<br>" + FRASES[fraseI][1];
+setInterval(() => {
+  const el = document.getElementById("hero-t");
+  if (!el || document.hidden) return;
+  el.classList.add("out");
+  setTimeout(() => {
+    fraseI = (fraseI + 1) % FRASES.length;
+    const e2 = document.getElementById("hero-t");
+    if (e2) { e2.innerHTML = fraseHtml(); e2.classList.remove("out"); }
+  }, 350);
+}, 5000);
 function viewInicioBase() {
   const n = S.cart.itens.length ? qtdTotal() : 0;
   return `<div class="topo"><div class="col"><span>Entregar em</span><span>${esc(S.perfil.endereco || (hasLoc(S.perfil) ? "Localização salva" : "Defina no Perfil"))}</span></div>
     <button class="sacola-ic" data-act="ver-sacola" aria-label="Abrir sacola">${ICON.bag}${n ? `<span class="badge">${n}</span>` : ""}</button></div>
-  <div class="hero-t">Tá com fome?<br>Pede no <span>Fominhass</span>!</div>
+  <div class="hero-t" id="hero-t">${fraseHtml()}</div>
   <div class="busca">${ICON.search}<input id="busca" type="search" placeholder="Buscar restaurante ou prato" value="${esc(S.busca)}" autocomplete="off"></div>
   <div class="hero-win"><div class="hero-trk" id="htrk" style="transform:translateX(-${S.hslide * 100}%)">${FOTOS.map((f) => `<div class="hs" style="background:${esc(f.bg || "#FC5B00")}">${f.art ? `<span class="hart">${f.art.startsWith("<") ? f.art : USE(f.art)}</span>` : `<span class="hart">${SVG_PRATO}</span>`}${f.src ? `<img src="${esc(f.src)}" alt="" data-fb="1">` : ""}<div class="hov"><b>${esc(f.t)}</b>${f.s ? `<span>${esc(f.s)}</span>` : ""}</div></div>`).join("")}</div></div>
   <div class="dots" id="hdots">${FOTOS.map((_, i) => `<i class="${i === S.hslide ? "on" : ""}" data-act="hslide" data-i="${i}"></i>`).join("")}</div>
