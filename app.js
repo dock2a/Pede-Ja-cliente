@@ -125,10 +125,46 @@ function toast(msg) {
 const lojaPorId = (id) => S.lojas.find((l) => l.id === id);
 const freteGratis = (l) => l && (l.freteGratis === true || (l.taxaEntrega !== undefined && Number(l.taxaEntrega) === 0));
 const CUPOM_BV = 10, CUPOM_MIN = 25;
-const cupomLivre = () => S.pedidosOk === true && !S.cupomNegado && !!(S.perfil && S.perfil.cpfHash) && !S.pedidos.some((p) => p.status !== "recusado");
+const IND_VALOR = 5;
+const primeiroPedido = () => S.pedidosOk === true && !S.pedidos.some((p) => p.status !== "recusado");
+const cupomLivre = () => primeiroPedido() && !S.descNegado && !!(S.perfil && S.perfil.cpfHash);
 const cupomDe = (l) => !!(l && l.cupomBoasVindas === true && cupomLivre());
-const descontoDe = (sub, l) => (cupomDe(l) && sub >= CUPOM_MIN ? CUPOM_BV : 0);
-const dicaCupom = (sub, l) => (cupomDe(l) && sub < CUPOM_MIN ? `🎟 Cupom de R$ ${CUPOM_BV}: faltam ${money(CUPOM_MIN - sub)} em itens para o pedido mínimo de R$ ${CUPOM_MIN}.` : "");
+const indAmigoLivre = () => primeiroPedido() && S.indOk === true && !S.descNegado && !!(S.perfil && S.perfil.cpfHash && S.perfil.indicadoPor) && !S.indMinha;
+const creditoLivre = () => (S.indOk === true && !S.descNegado ? (S.indCred || []).find((c) => c.entregue === true && !(S.indUsos || []).includes(c.id)) || null : null);
+const indDe = (sub) => {
+  if (sub < CUPOM_MIN) return null;
+  if (indAmigoLivre()) return { tipo: "amigo", valor: IND_VALOR };
+  const c = creditoLivre(); return c ? { tipo: "credito", valor: IND_VALOR, ref: c.id } : null;
+};
+const descLinhas = (sub, l) => {
+  const out = [];
+  if (cupomDe(l) && sub >= CUPOM_MIN) out.push(["🎟 Cupom de boas-vindas", CUPOM_BV]);
+  const ind = indDe(sub);
+  if (ind) out.push([ind.tipo === "amigo" ? "🤝 Desconto de indicação" : "🤝 Crédito por amigo indicado", ind.valor]);
+  return out;
+};
+const descontoDe = (sub, l) => descLinhas(sub, l).reduce((t, x) => t + x[1], 0);
+const dicaCupom = (sub, l) => ((cupomDe(l) || indAmigoLivre() || creditoLivre()) && sub < CUPOM_MIN ? `🎟 Você tem desconto! Faltam ${money(CUPOM_MIN - sub)} em itens para o pedido mínimo de R$ ${CUPOM_MIN}.` : "");
+const gerarCodigo = () => { const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; return [...crypto.getRandomValues(new Uint8Array(6))].map((x) => a[x % a.length]).join(""); };
+async function garanteCodigo() {
+  if (!S.perfil || !S.user || S.perfil.codigo) return;
+  for (let k = 0; k < 6; k++) {
+    const c = gerarCodigo();
+    try {
+      await setDoc(doc(db, "codigos", c), { uid: S.user.uid, createdAt: serverTimestamp() });
+      await updateDoc(doc(db, "users", S.user.uid), { codigo: c });
+      S.perfil.codigo = c; if (S.view === "perfil") refresh(true); return;
+    } catch (e) { if (!(e && e.code === "permission-denied")) return; }
+  }
+}
+async function resolveIndicacao(uid, codigo) {
+  const c = String(codigo || "").trim().toUpperCase();
+  if (!c) return "";
+  try { const g = await getDoc(doc(db, "codigos", c)); if (g.exists() && g.data().uid !== uid) return g.data().uid; } catch (e) { console.error(e); }
+  S.avisoInd = true; return "";
+}
+try { const q = new URLSearchParams(location.search).get("ind"); if (q) localStorage.setItem("fm_ind", q.toUpperCase().slice(0, 8)); } catch (e) {}
+const indSalvo = () => { try { return localStorage.getItem("fm_ind") || ""; } catch (e) { return ""; } };
 const cpfLimpo = (c) => String(c || "").replace(/\D/g, "");
 function cpfValido(c) {
   const n = cpfLimpo(c); if (n.length !== 11 || /^(\d)\1+$/.test(n)) return false;
@@ -268,6 +304,9 @@ function ligar(uid) {
     S.resgates = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => tms(b.createdAt) - tms(a.createdAt));
     refresh();
   }, falha));
+  S.unsubs.push(onSnapshot(doc(db, "indicacoes", uid), (s) => { S.indMinha = s.exists() ? s.data() : null; S.indOk = true; refresh(); }, () => { S.indOk = true; }));
+  S.unsubs.push(onSnapshot(query(collection(db, "indicacoes"), where("de", "==", uid)), (s) => { S.indCred = s.docs.map((d) => ({ id: d.id, ...d.data() })); refresh(true); }, () => {}));
+  S.unsubs.push(onSnapshot(query(collection(db, "usosIndicacao"), where("uid", "==", uid)), (s) => { S.indUsos = s.docs.map((d) => d.id); refresh(true); }, () => {}));
   S.unsubs.push(onSnapshot(query(collection(db, "orders"), where("clienteId", "==", uid)), (s) => {
     S.pedidos = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => millis(b.createdAt) - millis(a.createdAt));
     S.pedidosOk = true;
@@ -278,7 +317,7 @@ function falha(e) { console.error(e); toast("Não consegui carregar. Verifique a
 
 onAuthStateChanged(auth, async (u) => {
   desligar(); fechaLoja(); S.pedidoId = null; S.sacolaTela = false;
-  S.user = u; S.pedidosOk = false; S.cupomNegado = false; S.perfil = null; S.needPerfil = false; S.fatal = ""; S.lojas = []; S.pedidos = []; S.resgates = []; S.avals = []; S.av = {}; S.pontosTela = false;
+  S.user = u; S.pedidosOk = false; S.descNegado = false; S.indOk = false; S.indMinha = null; S.indCred = []; S.indUsos = []; S.perfil = null; S.needPerfil = false; S.fatal = ""; S.lojas = []; S.pedidos = []; S.resgates = []; S.avals = []; S.av = {}; S.pontosTela = false;
   if (!u) { S.loading = false; render(); return; }
   S.loading = true; render();
   try {
@@ -295,12 +334,14 @@ onAuthStateChanged(auth, async (u) => {
           S.loading = false; return;
         }
       }
-      await setDoc(ref, { ...S.pendingPerfil, ...(h ? { cpfHash: h } : {}), email: u.email || "", createdAt: serverTimestamp() });
-      S.pendingPerfil = null; S.pendingCpf = ""; snap = await getDoc(ref);
+      const por = await resolveIndicacao(u.uid, S.pendingInd);
+      await setDoc(ref, { ...S.pendingPerfil, ...(h ? { cpfHash: h } : {}), ...(por ? { indicadoPor: por } : {}), email: u.email || "", createdAt: serverTimestamp() });
+      S.pendingPerfil = null; S.pendingCpf = ""; S.pendingInd = ""; try { localStorage.removeItem("fm_ind"); } catch (e) {} snap = await getDoc(ref);
     }
     if (!snap.exists()) { S.needPerfil = true; S.loading = false; render(); return; }
-    S.perfil = snap.data(); ligar(u.uid);
+    S.perfil = snap.data(); ligar(u.uid); garanteCodigo();
     S.loading = false; render();
+    if (S.avisoInd) { S.avisoInd = false; toast("Código de indicação não encontrado. Você pode seguir sem ele."); }
   } catch (e) {
     console.error(e);
     S.fatal = "Não consegui abrir sua conta. Verifique a internet e se as regras do Firestore foram atualizadas.";
@@ -353,7 +394,7 @@ function viewAuth() {
       ${cad ? `<label>Nome de usuário</label><input class="inp" name="usuario" required minlength="3" maxlength="20" value="${esc(d.usuario)}" placeholder="Como quer ser chamado?">` : ""}
       <label>E-mail</label><input class="inp" name="email" type="email" required autocomplete="email" value="${esc(d.email)}">
       <label>Senha</label><input class="inp" name="senha" type="password" required minlength="6" autocomplete="${cad ? "new-password" : "current-password"}" placeholder="Mínimo de 6 caracteres">
-      ${cad ? blocoLocal() + blocoTelefone() + blocoCpf() : ""}
+      ${cad ? blocoLocal() + blocoTelefone() + blocoCpf() + blocoInd() : ""}
       ${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
       <button class="btn coral block big" style="margin-top:18px" type="submit">${cad ? "Criar minha conta" : "Entrar"}</button>
       ${cad ? "" : `<div style="text-align:center;margin-top:14px"><button type="button" class="link" data-act="esqueci">Esqueci minha senha</button></div>`}
@@ -367,6 +408,10 @@ function blocoLocal() {
 }
 function blocoTelefone() {
   return `<label>Telefone / WhatsApp</label><input class="inp" name="telefone" type="tel" inputmode="tel" required maxlength="20" autocomplete="tel" value="${esc(S.draft.telefone)}" placeholder="(11) 91234-5678">`;
+}
+function blocoInd() {
+  return `<label>Código de indicação <small style="font-weight:400;color:var(--muted)">(opcional)</small></label><input class="inp" name="ind" maxlength="8" autocomplete="off" autocapitalize="characters" value="${esc(S.draft.ind !== undefined ? S.draft.ind : indSalvo())}" placeholder="Se um amigo te indicou, digite aqui">
+    <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Com o código de um amigo você ganha R$ ${IND_VALOR} no 1º pedido.</p>`;
 }
 function blocoCpf() {
   return `<label>CPF</label><input class="inp" name="cpf" inputmode="numeric" required maxlength="14" autocomplete="off" value="${esc(S.draft.cpf || "")}" placeholder="000.000.000-00">
@@ -387,7 +432,7 @@ function viewVerificar() {
 function viewCompletar() {
   app.innerHTML = `<div class="center"><h1 class="brand" style="font-size:22px">Falta pouco</h1><p class="sub">Complete seu cadastro para pedir.</p>
     <form id="f-completar"><label>Nome de usuário</label><input class="inp" name="usuario" required minlength="3" maxlength="20" value="${esc(S.draft.usuario)}">
-    ${blocoLocal()}${blocoTelefone()}${blocoCpf()}${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
+    ${blocoLocal()}${blocoTelefone()}${blocoCpf()}${blocoInd()}${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
     <button class="btn coral block big" style="margin-top:18px" type="submit">Salvar</button></form>
     <button class="btn line block" data-act="sair" style="margin-top:12px">Sair</button></div>`;
 }
@@ -669,7 +714,7 @@ function viewSacola() {
         <div class="h3">Observação (opcional)</div>
         <textarea class="inp" name="obs" maxlength="200" placeholder="Ex.: sem cebola"></textarea>
       </form>
-      <div class="card" id="cart-calc" style="margin-top:18px">${calcHtml(subtotal(), taxaDe(l), descontoDe(subtotal(), l), dicaCupom(subtotal(), l))}</div>
+      <div class="card" id="cart-calc" style="margin-top:18px">${calcHtml(subtotal(), taxaDe(l), descLinhas(subtotal(), l), dicaCupom(subtotal(), l))}</div>
       ${l.aberto ? "" : `<div class="err">A loja está fechada agora. Você só consegue pedir quando ela abrir.</div>`}</div>
     <div class="rodape"><button class="btn-add" type="submit" form="f-pedido" ${l.aberto ? "" : "disabled"}><span>${l.aberto ? "Fazer pedido" : "Loja fechada"}</span><span id="rod-tot">${money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l))}</span></button></div>`;
 }
@@ -680,12 +725,12 @@ function linhasCarrinho() {
     <div class="dir"><span>${money(i.preco * i.qtd)}</span><div class="mini"><button data-act="menos" data-id="${esc(i.id)}">−</button><span>${i.qtd}</span><button data-act="mais" data-id="${esc(i.id)}">+</button></div></div></div>`;
   }).join("");
 }
-const calcHtml = (sub, taxa, desc = 0, dica = "") => `<div class="tot-l"><span>Itens</span><span>${money(sub)}</span></div><div class="tot-l" style="margin-top:6px"><span>Entrega</span><span>${taxa ? money(taxa) : "Grátis"}</span></div>${desc ? `<div class="tot-l" style="margin-top:6px;color:#1D7A44;font-weight:600"><span>🎟 Cupom de boas-vindas</span><span>− ${money(desc)}</span></div>` : ""}${dica ? `<div class="tot-l" style="margin-top:8px;font-size:12px;color:var(--muted)"><span>${dica}</span></div>` : ""}<div class="tot-g" style="margin-top:10px"><span>Total</span><span>${money(sub + taxa - desc)}</span></div>`;
+const calcHtml = (sub, taxa, linhas = [], dica = "") => `<div class="tot-l"><span>Itens</span><span>${money(sub)}</span></div><div class="tot-l" style="margin-top:6px"><span>Entrega</span><span>${taxa ? money(taxa) : "Grátis"}</span></div>${linhas.map(([t, v]) => `<div class="tot-l" style="margin-top:6px;color:#1D7A44;font-weight:600"><span>${t}</span><span>− ${money(v)}</span></div>`).join("")}${dica ? `<div class="tot-l" style="margin-top:8px;font-size:12px;color:var(--muted)"><span>${dica}</span></div>` : ""}<div class="tot-g" style="margin-top:10px"><span>Total</span><span>${money(sub + taxa - linhas.reduce((t, x) => t + x[1], 0))}</span></div>`;
 function attSacola() {
   const l = lojaPorId(S.cart.rid);
   if (!l || !S.cart.itens.length) { S.sacolaTela = false; return render(); }
   document.getElementById("cart-itens").innerHTML = linhasCarrinho();
-  document.getElementById("cart-calc").innerHTML = calcHtml(subtotal(), taxaDe(l), descontoDe(subtotal(), l), dicaCupom(subtotal(), l));
+  document.getElementById("cart-calc").innerHTML = calcHtml(subtotal(), taxaDe(l), descLinhas(subtotal(), l), dicaCupom(subtotal(), l));
   const r = document.getElementById("rod-tot"); if (r) r.textContent = money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l));
 }
 
@@ -750,6 +795,15 @@ function viewPedido(soAtualiza) {
 }
 
 // ---------- perfil ----------
+function blocoIndicar() {
+  const p = S.perfil, cred = S.indCred || [];
+  const livres = cred.filter((c) => c.entregue === true && !(S.indUsos || []).includes(c.id)).length;
+  const espera = cred.filter((c) => c.entregue !== true).length;
+  return `<div class="card" style="margin-top:22px"><b>🤝 Indique um amigo</b>
+    <p class="sub" style="margin:6px 0 10px;line-height:1.45">Seu amigo ganha R$ ${IND_VALOR} no 1º pedido e você ganha R$ ${IND_VALOR} quando o pedido dele for entregue. Valem para pedidos a partir de R$ ${CUPOM_MIN} em itens.</p>
+    ${p.codigo ? `<div class="row"><div class="col"><span class="sub" style="margin:0">Seu código</span><b style="font-size:22px;letter-spacing:3px">${esc(p.codigo)}</b></div><button type="button" class="btn coral sm" data-act="indicar">Compartilhar</button></div>` : `<div class="sub">Gerando seu código…</div>`}
+    ${livres || espera ? `<p class="sub" style="margin-top:10px">${livres ? `Você tem <b>${livres}</b> crédito(s) de R$ ${IND_VALOR} para usar.` : ""} ${espera ? `${espera} amigo(s) aguardando a entrega do 1º pedido.` : ""}</p>` : ""}</div>`;
+}
 function viewPerfil() {
   const p = S.perfil;
   return `<div class="title">meu perfil</div>
@@ -763,6 +817,7 @@ function viewPerfil() {
     ${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
     <button class="btn coral block big" style="margin-top:18px" type="submit">Salvar</button>
   </form>
+  ${blocoIndicar()}
   <button class="btn line block" style="margin-top:12px" data-act="sair">Sair da conta</button>
   <p class="sub" style="margin-top:18px;text-align:center">${esc(S.user.email)}</p>`;
 }
@@ -783,6 +838,13 @@ const ações = {
   pular: () => fimIntro(),
   modo: (t) => { guardaDraft(); S.authMode = t.dataset.modo; S.erro = ""; viewAuth(); },
   view: (t) => { S.view = t.dataset.v; S.erro = ""; refresh(true); window.scrollTo(0, 0); },
+  indicar: async () => {
+    const c = S.perfil && S.perfil.codigo; if (!c) return;
+    const url = `https://dock2a.github.io/Pede-Ja-cliente/?ind=${c}`;
+    const texto = `Peça no Fominhass e ganhe R$ ${IND_VALOR} no 1º pedido! Use meu código ${c} ou entre por aqui: ${url}`;
+    try { if (navigator.share) { await navigator.share({ title: "Fominhass", text: texto }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(texto); toast("Convite copiado. É só colar na conversa."); } catch (e) { toast("Seu código é " + c); }
+  },
   sair: () => { S.cart = { rid: "", nome: "", itens: [] }; salvaCart(); S.draft = {}; S.loc = null; S.locMsg = ""; signOut(auth); },
   esqueci: async () => {
     const email = (document.querySelector("#f-entrar [name=email]") || {}).value;
@@ -943,12 +1005,12 @@ document.addEventListener("submit", async (e) => {
     if (nomeProibido(usuario)) { S.erro = "Esse nome não é permitido. Escolha outro, sem palavrões, ofensas ou conteúdo impróprio."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
     if (!S.loc && !(d.endereco || "").trim()) { S.erro = "Informe sua localização: toque em “Usar minha localização” ou digite seu endereço/bairro."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
     if (!telefoneOk(d.telefone)) { S.erro = "Digite um telefone válido, com DDD. Ex.: (11) 91234-5678."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
-    S.draft.cpf = d.cpf;
+    S.draft.cpf = d.cpf; S.draft.ind = d.ind;
     if (!cpfValido(d.cpf)) { S.erro = "Digite um CPF válido (só números ou com pontos e traço)."; return f.id === "f-cadastro" ? viewAuth() : viewCompletar(); }
     trava(true); S.erro = "";
     const perfil = { usuario, telefone: d.telefone.trim(), telefoneConfirmado: false, ...dadosLocal(d) };
     if (f.id === "f-cadastro") {
-      S.pendingPerfil = perfil; S.pendingCpf = cpfLimpo(d.cpf);
+      S.pendingPerfil = perfil; S.pendingCpf = cpfLimpo(d.cpf); S.pendingInd = d.ind;
       try {
         await createUserWithEmailAndPassword(auth, d.email.trim(), d.senha);
         try { await sendEmailVerification(auth.currentUser); } catch (e) { console.error(e); }
@@ -956,8 +1018,11 @@ document.addEventListener("submit", async (e) => {
     } else {
       try {
         const h = await reivindicaCpf(S.user.uid, d.cpf);
-        await setDoc(doc(db, "users", S.user.uid), { ...perfil, cpfHash: h, email: S.user.email || "", createdAt: serverTimestamp() });
-        S.perfil = (await getDoc(doc(db, "users", S.user.uid))).data(); S.needPerfil = false; ligar(S.user.uid); render();
+        const por = await resolveIndicacao(S.user.uid, d.ind);
+        await setDoc(doc(db, "users", S.user.uid), { ...perfil, cpfHash: h, ...(por ? { indicadoPor: por } : {}), email: S.user.email || "", createdAt: serverTimestamp() });
+        try { localStorage.removeItem("fm_ind"); } catch (e) {}
+        S.perfil = (await getDoc(doc(db, "users", S.user.uid))).data(); S.needPerfil = false; ligar(S.user.uid); garanteCodigo(); render();
+        if (S.avisoInd) { S.avisoInd = false; toast("Código de indicação não encontrado. Você pode seguir sem ele."); }
       } catch (er) { trava(false); S.erro = er && er.code === "permission-denied" ? "Esse CPF já está cadastrado em outra conta." : "Não consegui salvar. Tente de novo."; viewCompletar(); }
     }
   } else if (f.id === "f-perfil") {
@@ -977,6 +1042,7 @@ document.addEventListener("submit", async (e) => {
     if (!telefoneOk(d.telefone)) return toast("Digite um telefone válido, com DDD.");
     trava(true);
     const sub = subtotal(), taxa = taxaDe(l), desc = descontoDe(sub, l);
+    const bv = cupomDe(l) && sub >= CUPOM_MIN, ind = indDe(sub), tel = d.telefone.replace(/\D/g, "");
     const itens = S.cart.itens.map((i) => ({ produtoId: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco }));
     try {
       const ref = doc(collection(db, "orders"));
@@ -984,22 +1050,29 @@ document.addEventListener("submit", async (e) => {
       lote.set(ref, {
         restaurantId: l.id, clienteId: S.user.uid, clienteNome: S.perfil.usuario, clienteTelefone: d.telefone.trim(),
         endereco: d.endereco.trim(), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa - desc,
-        ...(desc ? { desconto: desc, cupom: { tipo: "boas-vindas", valor: desc, loja: desc / 2, plataforma: desc / 2 } } : {}),
+        ...(desc ? { desconto: desc } : {}),
+        ...(bv ? { cupom: { tipo: "boas-vindas", valor: CUPOM_BV, loja: CUPOM_BV / 2, plataforma: CUPOM_BV / 2 } } : {}),
+        ...(ind ? { indicacao: { tipo: ind.tipo, valor: IND_VALOR, plataforma: IND_VALOR, ...(ind.ref ? { ref: ind.ref } : {}) } } : {}),
         pagamento: d.pagamento, obs: (d.obs || "").trim(), status: "novo", createdAt: serverTimestamp(),
         brindes: S.resgates.filter((r) => r.rid === l.id && r.status === "pendente").map((r) => ({ resgateId: r.id, nome: r.nome })),
       });
-      if (desc) {
-        const marca = { uid: S.user.uid, orderId: ref.id, createdAt: serverTimestamp() };
-        lote.set(doc(db, "cupons", "tel_" + d.telefone.replace(/\D/g, "")), marca);
+      const marca = { uid: S.user.uid, orderId: ref.id, createdAt: serverTimestamp() };
+      if (bv) {
+        lote.set(doc(db, "cupons", "tel_" + tel), marca);
         lote.set(doc(db, "cupons", "cpf_" + S.perfil.cpfHash), marca);
       }
+      if (ind && ind.tipo === "amigo") {
+        lote.set(doc(db, "indicacoes", S.user.uid), { de: S.perfil.indicadoPor, rid: l.id, orderId: ref.id, entregue: false, createdAt: serverTimestamp() });
+        lote.set(doc(db, "cupons", "indtel_" + tel), marca);
+      }
+      if (ind && ind.tipo === "credito") lote.set(doc(db, "usosIndicacao", ind.ref), marca);
       await lote.commit();
       updateDoc(doc(db, "users", S.user.uid), { telefone: d.telefone.trim(), endereco: d.endereco.trim() }).then(() => { S.perfil.telefone = d.telefone.trim(); S.perfil.endereco = d.endereco.trim(); }).catch(() => {});
       S.cart = { rid: "", nome: "", itens: [] }; salvaCart(); fechaLoja(); S.view = "pedidos"; S.pedidoId = ref.id; render(); window.scrollTo(0, 0);
       toast("Pedido enviado! A loja já recebeu.");
     } catch (er) {
       console.error(er); trava(false);
-      if (desc && er && er.code === "permission-denied") { S.cupomNegado = true; toast("O cupom de boas-vindas já foi usado neste telefone ou CPF. Toque em Fazer pedido para pedir sem o desconto."); return viewSacola(); }
+      if (desc && er && er.code === "permission-denied") { S.descNegado = true; toast("Os descontos não puderam ser aplicados (já usados neste telefone ou CPF). Toque em Fazer pedido para pedir sem desconto."); return viewSacola(); }
       toast("Não consegui enviar o pedido. Tente de novo.");
     }
   }
