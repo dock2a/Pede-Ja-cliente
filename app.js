@@ -538,7 +538,7 @@ function cardLoja(l, d) {
   return `<button class="loja ${l.aberto ? "" : "fech"}" data-act="loja" data-id="${esc(l.id)}">
     <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="col"><span class="nome">${esc(l.nome)}</span>
-      <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : money(l.taxaEntrega)}</span>
+      <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : money(l.taxaEntrega)}</span>${!l.aberto && l.horario ? `<span class="hor">🕒 ${esc(l.horario)}</span>` : ""}
       ${cupomDe(l) && !indAmigoLivre() && !creditoLivre() ? `<span class="tag cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}${promo}${dist}</div></button>`;
 }
 
@@ -572,7 +572,7 @@ function viewLoja() {
     })()}</div>
     <div class="sheet-top"><div class="nome">${esc(l.nome)}</div>
       <div class="meta">${l.tipo ? esc(l.tipo) + " · " : ""}${l.endereco ? esc(l.endereco) : "Peça direto da loja"}</div>
-      <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : "Fechada agora"}</span>${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}${cupomDe(l) ? `<span class="chp cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
+      <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : "Fechada agora"}</span>${!l.aberto && l.horario ? `<span class="chp">🕒 ${esc(l.horario)}</span>` : ""}${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}${cupomDe(l) ? `<span class="chp cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
       <div id="pt-slot"></div><div id="content"></div></div></div><div id="cartbar"></div>`;
   refreshLoja();
 }
