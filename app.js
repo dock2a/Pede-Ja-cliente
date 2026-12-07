@@ -298,7 +298,7 @@ function desligar() { S.unsubs.forEach((u) => { try { u(); } catch (e) {} }); S.
 function ligar(uid) {
   desligar();
   S.unsubs.push(onSnapshot(query(collection(db, "restaurants"), where("status", "==", "ativo")), (s) => {
-    S.lojas = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    S.lojas = s.docs.map((d) => { const x = { id: d.id, ...d.data() }; x.ocupada = !!(x.aberto && x.pausado); if (x.ocupada) x.aberto = false; return x; });
     refresh();
   }, falha));
   S.unsubs.push(onSnapshot(query(collection(db, "avaliacoes"), where("clienteId", "==", uid)), (s) => {
@@ -476,14 +476,18 @@ function viewInicioBase() {
   <div class="busca">${ICON.search}<input id="busca" type="search" placeholder="Buscar restaurante ou prato" value="${esc(S.busca)}" autocomplete="off"></div>
   <div class="hero-win"><div class="hero-trk" id="htrk" style="transform:translateX(-${S.hslide * 100}%)">${FOTOS.map((f) => `<div class="hs" style="background:${esc(f.bg || "#FC5B00")}">${f.art ? `<span class="hart">${f.art.startsWith("<") ? f.art : USE(f.art)}</span>` : `<span class="hart">${SVG_PRATO}</span>`}${f.src ? `<img src="${esc(f.src)}" alt="" data-fb="1">` : ""}<div class="hov"><b>${esc(f.t)}</b>${f.s ? `<span>${esc(f.s)}</span>` : ""}</div></div>`).join("")}</div></div>
   <div class="dots" id="hdots">${FOTOS.map((_, i) => `<i class="${i === S.hslide ? "on" : ""}" data-act="hslide" data-i="${i}"></i>`).join("")}</div>
+  <div id="ativo"></div>
   <div id="banner"></div>
   <button class="sacola" data-act="sacola">${SVG_BAG}<span>Sacola Pronta</span></button>
   <div class="filtros" id="filtros"></div>
+  <div id="favs"></div>
   <div id="promos"></div>
   <div class="sec-t">O que dá vontade hoje?</div>
   <div class="cats" id="cats"></div>
   <div class="sec-t" id="lojas-t"></div><div class="lojas" id="lista"></div>`;
 }
+const favs = () => (S.perfil && Array.isArray(S.perfil.favoritos) ? S.perfil.favoritos : []);
+const coracao = (id) => `<span class="fav ${favs().includes(id) ? "on" : ""}" data-act="fav" data-id="${esc(id)}" role="button" aria-label="Favoritar loja">${favs().includes(id) ? "♥" : "♡"}</span>`;
 function ultimasLojas() {
   const vistos = [], out = [];
   S.pedidos.forEach((p) => { if (!vistos.includes(p.restaurantId)) { vistos.push(p.restaurantId); const l = lojaPorId(p.restaurantId); if (l) out.push(l); } });
@@ -503,6 +507,22 @@ function pintaInicio() {
       <div class="ultimas"><small>${ult.length ? "Últimas lojas" : "Abertas agora"}</small>${usar.map((l) => `<button data-act="loja" data-id="${esc(l.id)}">🛵 ${esc(l.nome)}</button>`).join("")}</div></div>`;
     if (!S.motoVisto) setTimeout(() => { S.motoVisto = true; }, 3300);
   } else if (!usar.length) { S.bannerKey = ""; ban.innerHTML = ""; }
+  // pedido em andamento
+  const at = document.getElementById("ativo");
+  if (at) {
+    const ped = S.pedidos.find((x) => ABERTOS.includes(x.status));
+    if (ped) {
+      const lj = lojaPorId(ped.restaurantId), nm = lj ? lj.nome : "a loja";
+      const msg = { novo: ["📨", "Pedido enviado!", `Esperando ${nm} aceitar`], preparo: ["🍳", "Estão preparando", `${nm} está fazendo o seu pedido`], pronto: ["✅", "Pedido pronto!", "Esperando sair para entrega"], saiu: ["🛵", "Saiu para entrega!", "Seu pedido está a caminho"] }[ped.status];
+      at.innerHTML = `<button class="ativo m-${esc(ped.status)}" data-act="pedido" data-id="${esc(ped.id)}"><img src="mascote.png" alt="" class="mm"><span class="tx"><b>${msg[0]} ${msg[1]}</b><small>${esc(msg[2])}</small></span><span class="go">Acompanhar</span></button>`;
+    } else at.innerHTML = "";
+  }
+  // minhas lojas (favoritas)
+  const fv = document.getElementById("favs");
+  if (fv) {
+    const fl = favs().map(lojaPorId).filter(Boolean);
+    fv.innerHTML = fl.length ? `<div class="sec-t">Minhas lojas</div><div class="favs">${fl.map((l) => `<button data-act="loja" data-id="${esc(l.id)}"><i class="luz ${l.aberto ? "v" : "r"}"></i>${esc(l.nome)}</button>`).join("")}</div>` : "";
+  }
   // filtros marrons
   const f = (k, nome) => `<button class="fbtn ${S.filtro === k ? "on" : ""}" data-act="filtro" data-f="${k}">${nome}</button>`;
   document.getElementById("filtros").innerHTML = f("frete", "Frete grátis") + f("perto", "Perto de mim");
@@ -531,17 +551,17 @@ function pintaInicio() {
   else if (S.filtro === "perto") {
     lista = lista.map((l) => ({ ...l, _d: distOf(l) })).filter((l) => l._d !== null && l._d <= 15).sort((a, b) => a._d - b._d);
     vazio = hasLoc(S.perfil) ? "Nenhuma loja encontrada num raio de 15 km." : "Salve sua localização no Perfil para ver as lojas perto de você."; titulo = "Perto de você";
-  } else lista.sort((a, b) => (b.aberto ? 1 : 0) - (a.aberto ? 1 : 0) || String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+  } else lista.sort((a, b) => (b.aberto ? 1 : 0) - (a.aberto ? 1 : 0) || (favs().includes(b.id) ? 1 : 0) - (favs().includes(a.id) ? 1 : 0) || String(a.nome).localeCompare(String(b.nome), "pt-BR"));
   document.getElementById("lojas-t").textContent = titulo;
   document.getElementById("lista").innerHTML = lista.length ? lista.map((l) => cardLoja(l, l._d ?? distOf(l))).join("") : `<div class="empty">${vazio}</div>`;
 }
 function cardLoja(l, d) {
   const promo = "";
   const dist = d != null ? `<span class="tag km">${d < 1 ? "menos de 1 km" : d.toFixed(1).replace(".", ",") + " km"}</span>` : "";
-  return `<button class="loja ${l.aberto ? "" : "fech"}" data-act="loja" data-id="${esc(l.id)}">
+  return `<button class="loja ${l.aberto ? "" : "fech"}" data-act="loja" data-id="${esc(l.id)}">${coracao(l.id)}
     <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="col"><span class="nome">${esc(l.nome)}</span>
-      <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : money(l.taxaEntrega)}</span>${!l.aberto && l.horario ? `<span class="hor">🕒 ${esc(l.horario)}</span>` : ""}
+      <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : l.ocupada ? "Muito movimentada" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : money(l.taxaEntrega)}</span>${!l.aberto && l.horario ? `<span class="hor">🕒 ${esc(l.horario)}</span>` : ""}
       ${cupomDe(l) && !indAmigoLivre() && !creditoLivre() ? `<span class="tag cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}${promo}${dist}</div></button>`;
 }
 
@@ -573,9 +593,9 @@ function viewLoja() {
         ? `<div style="position:absolute;left:20px;bottom:14px;z-index:2;width:78px;height:78px;border-radius:18px;overflow:hidden;border:3px solid #fff;background:var(--foto);display:flex;align-items:center;justify-content:center;font-size:30px;color:var(--coral-d)">${lg}</div>`
         : (l.logo && String(l.logo).startsWith("data:image/") ? `<div style="width:110px;height:110px;border-radius:24px;overflow:hidden">${lg}</div>` : lg);
     })()}</div>
-    <div class="sheet-top"><div class="nome">${esc(l.nome)}</div>
+    <div class="sheet-top"><div class="nome">${esc(l.nome)} ${coracao(l.id)}</div>
       <div class="meta">${l.tipo ? esc(l.tipo) + " · " : ""}${l.endereco ? esc(l.endereco) : "Peça direto da loja"}</div>
-      <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : "Fechada agora"}</span>${!l.aberto && l.horario ? `<span class="chp">🕒 ${esc(l.horario)}</span>` : ""}${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}${cupomDe(l) ? `<span class="chp cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
+      <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : l.ocupada ? "Muito movimentada agora" : "Fechada agora"}</span>${!l.aberto && l.horario ? `<span class="chp">🕒 ${esc(l.horario)}</span>` : ""}${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}${cupomDe(l) ? `<span class="chp cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
       <div id="pt-slot"></div><div id="content"></div></div></div><div id="cartbar"></div>`;
   refreshLoja();
 }
@@ -618,7 +638,7 @@ function refreshLoja() {
     const itens = S.produtos.filter((p) => !p.combo && norm(p.categoria || "Outros") === norm(k)).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
     return `<div class="cat" id="cat-${i}" style="margin-top:18px;scroll-margin-top:80px">${esc(k)}</div>${itens.map((p) => cardProd(p)).join("")}`;
   }).join("");
-  c.innerHTML = bannerCombos + (l.aberto ? "" : `<div class="card sand"><div class="col"><b>Loja fechada agora</b><span style="font-size:13px;color:var(--muted)">Você pode ver o cardápio, mas só consegue pedir quando ela abrir.</span></div></div>`)
+  c.innerHTML = bannerCombos + (l.aberto ? "" : `<div class="card sand"><div class="col"><b>${l.ocupada ? "Loja muito movimentada agora" : "Loja fechada agora"}</b><span style="font-size:13px;color:var(--muted)">${l.ocupada ? "Ela está com muitos pedidos e parou de receber por um tempinho. Volte daqui a pouco!" : "Você pode ver o cardápio, mas só consegue pedir quando ela abrir."}</span></div></div>`)
     + abas + secoes + (cats.length ? `<div style="height:70vh" aria-hidden="true"></div>` : "")
     + (cats.length || combos.length ? "" : `<div class="empty">Esta loja ainda não tem itens no cardápio.</div>`);
   pintaAbas();
@@ -669,7 +689,7 @@ function viewProduto() {
     <div class="sheet-top prd"><div class="lin"><div class="pnome">${esc(p.nome)}</div><div class="ppreco">${money(p.preco)}</div></div>
       ${p.combo && Array.isArray(p.itens) && p.itens.length ? `<div class="pdesc"><b style="color:var(--navy)">🔥 O combo inclui:</b><br>${p.itens.map((i) => `${esc(i.qtd)}x ${esc(i.nome)}`).join("<br>")}${Number(p.precoNormal) > Number(p.preco) ? `<br><br>Separado: <s>${money(p.precoNormal)}</s> · No combo: <b style="color:var(--navy)">${money(p.preco)}</b>` : ""}</div>` : p.descricao ? `<div class="pdesc">${esc(p.descricao)}</div>` : ""}
       <div class="meta">${esc(l.nome)}</div>
-      ${p.disponivel === false ? `<span class="esg">Esgotado hoje</span>` : !l.aberto ? `<span class="esg">Loja fechada agora</span>` : ""}</div>
+      ${p.disponivel === false ? `<span class="esg">Esgotado hoje</span>` : !l.aberto ? `<span class="esg">${l.ocupada ? "Loja movimentada agora" : "Loja fechada agora"}</span>` : ""}</div>
     <div class="rodape"><div class="step"><button data-act="pmenos" aria-label="Menos">−</button><span id="qp">${S.qtdProd}</span><button data-act="pmais" aria-label="Mais">+</button></div>
       <button class="btn-add" data-act="padd" ${ok ? "" : "disabled"}><span>Adicionar</span><span id="qtot">${money((Number(p.preco) || 0) * S.qtdProd)}</span></button></div>`;
 }
@@ -723,8 +743,8 @@ function viewSacola() {
         <textarea class="inp" name="obs" maxlength="200" placeholder="Ex.: sem cebola"></textarea>
       </form>
       <div class="card" id="cart-calc" style="margin-top:18px">${calcHtml(subtotal(), taxaDe(l), descLinhas(subtotal(), l), dicaCupom(subtotal(), l))}</div>
-      ${l.aberto ? "" : `<div class="err">A loja está fechada agora. Você só consegue pedir quando ela abrir.</div>`}</div>
-    <div class="rodape"><button class="btn-add" type="submit" form="f-pedido" ${l.aberto ? "" : "disabled"}><span>${l.aberto ? "Fazer pedido" : "Loja fechada"}</span><span id="rod-tot">${money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l))}</span></button></div>`;
+      ${l.aberto ? "" : `<div class="err">${l.ocupada ? "A loja está com muitos pedidos agora. Tente de novo daqui a pouco." : "A loja está fechada agora. Você só consegue pedir quando ela abrir."}</div>`}</div>
+    <div class="rodape"><button class="btn-add" type="submit" form="f-pedido" ${l.aberto ? "" : "disabled"}><span>${l.aberto ? "Fazer pedido" : l.ocupada ? "Loja movimentada" : "Loja fechada"}</span><span id="rod-tot">${money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l))}</span></button></div>`;
 }
 function linhasCarrinho() {
   return S.cart.itens.map((i) => {
@@ -792,9 +812,9 @@ function viewPedido(soAtualiza) {
   const zap = l && String(l.telefone || "").replace(/\D/g, "");
   const nomeSt = rec ? "pedido recusado" : (STATUS[p.status] ? (p.status === "novo" ? "aguardando a loja" : STATUS[p.status][0].toLowerCase()) : p.status);
   app.innerHTML = `<div class="cab"><button class="voltar line" data-act="voltar" aria-label="Voltar">${ICON.back}</button><span class="t">seu pedido</span></div>
-    <div class="page"><div class="cartao-st ${rec ? "rec" : ""}"><span class="a">Pedido #${esc(p.id.slice(-5).toUpperCase())} · ${esc(l ? l.nome : "Loja")}</span><span class="b">${esc(nomeSt)}</span>
+    <div class="page"><div class="cartao-st ${rec ? "rec" : ""}"><span class="a">Pedido #${esc(p.id.slice(-5).toUpperCase())} · ${esc(l ? l.nome : "Loja")}</span><span class="b">${({ novo: "📨 ", preparo: "🍳 ", pronto: "✅ ", saiu: "🛵 ", entregue: "🎉 " })[p.status] || ""}${esc(nomeSt)}</span>
       <span class="c">${rec ? "A loja não pôde atender este pedido. Tente outra loja ou fale com ela." : p.status === "entregue" ? "Pedido entregue" : l && l.tempoPreparo ? "Previsão de entrega: " + esc(l.tempoPreparo) : "Total " + money(p.total)}</span>
-      <svg viewBox="0 0 120 120" aria-hidden="true"><image href="mascote.png" x="24" y="10" width="72" height="90"/></svg></div>
+      <svg class="mm m-${esc(p.status)}" viewBox="0 0 120 120" aria-hidden="true"><image href="mascote.png" x="24" y="10" width="72" height="90"/></svg></div>
       ${rec ? "" : `<div class="tl">${tl}</div>`}
       ${blocoAvaliar(p, l)}
       <div class="card" style="margin-top:22px"><div class="itens" style="margin:0">${(p.itens || []).map((i) => `${esc(i.qtd)}x ${esc(i.nome)}`).join("<br>")}</div>
@@ -887,6 +907,13 @@ const ações = {
   hslide: (t) => { S.hslide = Number(t.dataset.i) || 0; aplicaHero(); },
   slide: (t) => { S.slide = Number(t.dataset.i) || 0; aplicaSlide(); },
   loja: (t) => abrirLoja(t.dataset.id),
+  fav: async (t) => {
+    const id = t.dataset.id; const atual = favs(); const novo = atual.includes(id) ? atual.filter((x) => x !== id) : [...atual, id].slice(-20);
+    S.perfil = { ...S.perfil, favoritos: novo };
+    if (S.lojaId) viewLoja(); else pintaInicio();
+    try { await updateDoc(doc(db, "users", S.user.uid), { favoritos: novo }); toast(novo.includes(id) ? "Loja adicionada às suas favoritas ♥" : "Loja removida das favoritas."); }
+    catch (e) { S.perfil = { ...S.perfil, favoritos: atual }; if (S.lojaId) viewLoja(); else pintaInicio(); toast("Não consegui salvar. Tente de novo."); }
+  },
   voltar: () => {
     if (S.pedidoId) S.pedidoId = null;
     else if (S.pontosTela) S.pontosTela = false;
