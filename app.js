@@ -103,8 +103,9 @@ function nomeProibido(nome) {
 const STATUS = {
   novo: ["Aguardando a loja aceitar", "coral", 1], preparo: ["Em preparo", "warn", 2], pronto: ["Pronto", "ok", 3],
   saiu: ["Saiu para entrega", "navy", 4], entregue: ["Entregue", "ok", 5], recusado: ["Recusado pela loja", "", 0],
+  "aguardando-pix": ["Aguardando o Pix", "coral", 0],
 };
-const ABERTOS = ["novo", "preparo", "pronto", "saiu"];
+const ABERTOS = ["novo", "preparo", "pronto", "saiu", "aguardando-pix"];
 const S = {
   fase: "intro", loading: true, user: null, perfil: null, needPerfil: false, fatal: "",
   authMode: "entrar", erro: "", draft: {}, loc: null, locMsg: "", pendingPerfil: null,
@@ -513,7 +514,7 @@ function pintaInicio() {
     const ped = S.pedidos.find((x) => ABERTOS.includes(x.status));
     if (ped) {
       const lj = lojaPorId(ped.restaurantId), nm = lj ? lj.nome : "a loja";
-      const msg = { novo: ["📨", "Pedido enviado!", `Esperando ${nm} aceitar`], preparo: ["🍳", "Estão preparando", `${nm} está fazendo o seu pedido`], pronto: ["✅", "Pedido pronto!", "Esperando sair para entrega"], saiu: ["🛵", "Saiu para entrega!", "Seu pedido está a caminho"] }[ped.status];
+      const msg = { novo: ["📨", "Pedido enviado!", `Esperando ${nm} aceitar`], preparo: ["🍳", "Estão preparando", `${nm} está fazendo o seu pedido`], pronto: ["✅", "Pedido pronto!", "Esperando sair para entrega"], saiu: ["🛵", "Saiu para entrega!", "Seu pedido está a caminho"], "aguardando-pix": ["💸", "Falta pagar o Pix", "Toque para pagar e liberar o pedido"] }[ped.status];
       at.innerHTML = `<button class="ativo m-${esc(ped.status)}" data-act="pedido" data-id="${esc(ped.id)}"><img src="mascote.png" alt="" class="mm"><span class="tx"><b>${msg[0]} ${msg[1]}</b><small>${esc(msg[2])}</small></span><span class="go">Acompanhar</span></button>`;
     } else at.innerHTML = "";
   }
@@ -700,6 +701,41 @@ function attQtd() {
   document.getElementById("qtot").textContent = money((Number(p.preco) || 0) * S.qtdProd);
 }
 
+// ---------- Pix pelo app (paga na conta do Fominhass) ----------
+const PIX_FORMA = "Pix Fominhass";
+const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 ]/g, "").toUpperCase();
+function crc16(str) {
+  let c = 0xFFFF;
+  for (let i = 0; i < str.length; i++) { c ^= str.charCodeAt(i) << 8; for (let j = 0; j < 8; j++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; }
+  return c.toString(16).toUpperCase().padStart(4, "0");
+}
+function pixPayload(cfg, valor) {
+  const f = (id, v) => id + String(v.length).padStart(2, "0") + v;
+  const chave = String(cfg.chave || "").trim();
+  const conta = f("00", "br.gov.bcb.pix") + f("01", chave);
+  const corpo = f("00", "01") + f("26", conta) + f("52", "0000") + f("53", "986") + f("54", Number(valor).toFixed(2))
+    + f("58", "BR") + f("59", (semAcento(cfg.nome) || "FOMINHASS").slice(0, 25)) + f("60", (semAcento(cfg.cidade) || "BRASIL").slice(0, 15)) + f("62", f("05", "***")) + "6304";
+  return corpo + crc16(corpo);
+}
+async function carregaPix() {
+  if (S.pixCfg !== undefined) return;
+  S.pixCfg = null;
+  try { const g = await getDoc(doc(db, "config", "pix")); S.pixCfg = g.exists() ? g.data() : null; } catch (e) { console.error(e); }
+  if (S.view === "sacola" || S.sacolaTela) viewSacola();
+}
+const pixAtivo = () => !!(S.pixCfg && S.pixCfg.ativo && String(S.pixCfg.chave || "").trim());
+function blocoPix(p) {
+  if (p.status !== "aguardando-pix" || !pixAtivo()) return "";
+  const cod = pixPayload(S.pixCfg, p.total);
+  const zap = String(S.pixCfg.whatsapp || "").replace(/\D/g, "");
+  const msg = encodeURIComponent(`Oi! Paguei o Pix do pedido #${p.id.slice(-5).toUpperCase()} no valor de ${money(p.total)}.`);
+  return `<div class="card" style="margin-top:18px;border:2px solid var(--coral)"><b style="font-size:17px">Pague com Pix: ${money(p.total)}</b>
+    <p class="sub" style="margin:6px 0 12px;line-height:1.45">1. Toque em “Copiar código Pix”.<br>2. Abra o app do seu banco → Pix → “Pix copia e cola”.<br>3. Cole o código e pague. O valor já vem preenchido.<br>Assim que o pagamento for confirmado, a loja recebe o seu pedido.</p>
+    <button type="button" class="btn coral block big" data-act="copiar-pix" data-cod="${esc(cod)}">Copiar código Pix</button>
+    <p class="sub" style="margin:10px 0 0;font-size:12px;line-height:1.4">Recebedor: Fominhass${S.pixCfg.nome ? " (" + esc(S.pixCfg.nome) + ")" : ""}. A confirmação pode levar alguns minutos.</p>
+    ${zap ? `<a class="btn line block" style="margin-top:10px" href="https://wa.me/55${zap.replace(/^55/, "")}?text=${msg}" target="_blank" rel="noopener">Já paguei: avisar no WhatsApp</a>` : ""}</div>`;
+}
+
 // ---------- sacola ----------
 function addItem(p, l, n = 1) {
   if (S.cart.rid !== l.id) S.cart = { rid: l.id, nome: l.nome, itens: [] };
@@ -727,13 +763,16 @@ function viewSacola() {
       <div class="page"><div class="empty">Sua sacola está vazia.<br>Escolha uma loja e adicione itens.</div></div>`;
     return;
   }
-  const pg = (v) => `<button type="button" class="pg ${S.pagto === v ? "on" : ""}" data-act="pagto" data-v="${v}">${v}</button>`;
+  carregaPix();
+  const pixOk = pixAtivo();
+  if (!pixOk && S.pagto === PIX_FORMA) S.pagto = "Dinheiro";
+  const pg = (v) => `<button type="button" class="pg ${S.pagto === v ? "on" : ""}" data-act="pagto" data-v="${v}">${v === PIX_FORMA ? "Pix pelo app" : v}</button>`;
   app.innerHTML = `<div class="cab"><button class="voltar line" data-act="voltar" aria-label="Voltar">${ICON.back}</button><span class="t">sua sacola</span></div>
     <div class="page"><p class="sub" style="margin-top:6px">${esc(l.nome)}</p>
       <div id="cart-itens">${linhasCarrinho()}</div>
       <form id="f-pedido">
-        <div class="h3">Pagamento (na entrega)</div>
-        <div class="pags">${pg("Dinheiro")}${pg("Pix na entrega")}${pg("Cartão na entrega")}</div>
+        <div class="h3">Pagamento</div>
+        <div class="pags">${pixOk ? pg(PIX_FORMA) : ""}${pg("Dinheiro")}${pg("Pix na entrega")}${pg("Cartão na entrega")}</div>
         <input type="hidden" name="pagamento" id="pagto-in" value="${esc(S.pagto)}">
         <div class="h3">Endereço de entrega</div>
         <input class="inp" name="endereco" required maxlength="140" value="${esc(S.perfil.endereco)}" placeholder="Rua, número, bairro">
@@ -744,7 +783,7 @@ function viewSacola() {
       </form>
       <div class="card" id="cart-calc" style="margin-top:18px">${calcHtml(subtotal(), taxaDe(l), descLinhas(subtotal(), l), dicaCupom(subtotal(), l))}</div>
       ${l.aberto ? "" : `<div class="err">${l.ocupada ? "A loja está com muitos pedidos agora. Tente de novo daqui a pouco." : "A loja está fechada agora. Você só consegue pedir quando ela abrir."}</div>`}</div>
-    <div class="rodape"><button class="btn-add" type="submit" form="f-pedido" ${l.aberto ? "" : "disabled"}><span>${l.aberto ? "Fazer pedido" : l.ocupada ? "Loja movimentada" : "Loja fechada"}</span><span id="rod-tot">${money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l))}</span></button></div>`;
+    <div class="rodape"><button class="btn-add" type="submit" form="f-pedido" ${l.aberto ? "" : "disabled"}><span>${l.aberto ? (S.pagto === PIX_FORMA ? "Fazer pedido e pagar com Pix" : "Fazer pedido") : l.ocupada ? "Loja movimentada" : "Loja fechada"}</span><span id="rod-tot">${money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l))}</span></button></div>`;
 }
 function linhasCarrinho() {
   return S.cart.itens.map((i) => {
@@ -796,9 +835,10 @@ function viewPedido(soAtualiza) {
   const l = lojaPorId(p.restaurantId);
   const rec = p.status === "recusado";
   const cur = { novo: 1, preparo: 2, pronto: 2, saiu: 3, entregue: 5 }[p.status] ?? 1;
+  const aguardaPix = p.status === "aguardando-pix";
   const etapas = [
     ["Pedido enviado", hora(millis(p.createdAt))],
-    ["Pedido aceito", p.status === "novo" ? "Aguardando a loja aceitar" : "A loja aceitou o seu pedido"],
+    ["Pedido aceito", p.status === "novo" || aguardaPix ? (aguardaPix ? "Depois do pagamento" : "Aguardando a loja aceitar") : "A loja aceitou o seu pedido"],
     [p.status === "pronto" ? "Pronto" : "Em preparo", p.status === "pronto" ? "Seu pedido está pronto, aguardando o entregador" : "Estamos preparando o seu pedido"],
     ["Saiu para entrega", p.status === "saiu" ? "O entregador está a caminho" : ""],
     ["Entregue", p.status === "entregue" ? "Bom apetite!" : ""],
@@ -810,11 +850,12 @@ function viewPedido(soAtualiza) {
       <div class="tx ${est === "fut" ? "fut" : ""}"><b>${esc(t)}</b>${sub && est !== "fut" ? `<span>${esc(sub)}</span>` : ""}</div></div>`;
   }).join("");
   const zap = l && String(l.telefone || "").replace(/\D/g, "");
-  const nomeSt = rec ? "pedido recusado" : (STATUS[p.status] ? (p.status === "novo" ? "aguardando a loja" : STATUS[p.status][0].toLowerCase()) : p.status);
+  const nomeSt = rec ? "pedido recusado" : (STATUS[p.status] ? (p.status === "novo" ? "aguardando a loja" : aguardaPix ? "aguardando o pagamento" : STATUS[p.status][0].toLowerCase()) : p.status);
   app.innerHTML = `<div class="cab"><button class="voltar line" data-act="voltar" aria-label="Voltar">${ICON.back}</button><span class="t">seu pedido</span></div>
-    <div class="page"><div class="cartao-st ${rec ? "rec" : ""}"><span class="a">Pedido #${esc(p.id.slice(-5).toUpperCase())} · ${esc(l ? l.nome : "Loja")}</span><span class="b">${({ novo: "📨 ", preparo: "🍳 ", pronto: "✅ ", saiu: "🛵 ", entregue: "🎉 " })[p.status] || ""}${esc(nomeSt)}</span>
-      <span class="c">${rec ? "A loja não pôde atender este pedido. Tente outra loja ou fale com ela." : p.status === "entregue" ? "Pedido entregue" : l && l.tempoPreparo ? "Previsão de entrega: " + esc(l.tempoPreparo) : "Total " + money(p.total)}</span>
+    <div class="page"><div class="cartao-st ${rec ? "rec" : ""}"><span class="a">Pedido #${esc(p.id.slice(-5).toUpperCase())} · ${esc(l ? l.nome : "Loja")}</span><span class="b">${({ novo: "📨 ", "aguardando-pix": "💸 ", preparo: "🍳 ", pronto: "✅ ", saiu: "🛵 ", entregue: "🎉 " })[p.status] || ""}${esc(nomeSt)}</span>
+      <span class="c">${rec ? (p.pixConfirmadoEm ? "A loja não pôde atender este pedido. O Fominhass vai devolver o seu Pix." : "A loja não pôde atender este pedido. Tente outra loja ou fale com ela.") : aguardaPix ? "Pague " + money(p.total) + " no Pix para a loja receber" : p.status === "entregue" ? "Pedido entregue" : l && l.tempoPreparo ? "Previsão de entrega: " + esc(l.tempoPreparo) : "Total " + money(p.total)}</span>
       <svg class="mm m-${esc(p.status)}" viewBox="0 0 120 120" aria-hidden="true"><image href="mascote.png" x="24" y="10" width="72" height="90"/></svg></div>
+      ${blocoPix(p)}
       ${rec ? "" : `<div class="tl">${tl}</div>`}
       ${blocoAvaliar(p, l)}
       <div class="card" style="margin-top:22px"><div class="itens" style="margin:0">${(p.itens || []).map((i) => `${esc(i.qtd)}x ${esc(i.nome)}`).join("<br>")}</div>
@@ -973,6 +1014,12 @@ const ações = {
   pagto: (t) => {
     S.pagto = t.dataset.v; const h = document.getElementById("pagto-in"); if (h) h.value = S.pagto;
     document.querySelectorAll(".pg").forEach((b) => b.classList.toggle("on", b.dataset.v === S.pagto));
+    const bt = document.querySelector(".rodape .btn-add span"); if (bt && bt.id !== "rod-tot" && /pedido/i.test(bt.textContent)) bt.textContent = S.pagto === PIX_FORMA ? "Fazer pedido e pagar com Pix" : "Fazer pedido";
+  },
+  "copiar-pix": async (t) => {
+    const cod = t.dataset.cod || "";
+    try { await navigator.clipboard.writeText(cod); toast("Código Pix copiado! Cole no app do seu banco."); }
+    catch (e) { prompt("Copie o código Pix abaixo e cole no app do seu banco:", cod); }
   },
   pedido: (t) => { S.pedidoId = t.dataset.id; render(); window.scrollTo(0, 0); },
   mais: (t) => { const i = S.cart.itens.find((x) => x.id === t.dataset.id); if (i) { i.qtd++; salvaCart(); attSacola(); } },
@@ -1077,6 +1124,7 @@ document.addEventListener("submit", async (e) => {
     const l = lojaPorId(S.cart.rid);
     if (!l || !l.aberto || !S.cart.itens.length) return toast("Essa loja não está recebendo pedidos agora.");
     if (!telefoneOk(d.telefone)) return toast("Digite um telefone válido, com DDD.");
+    if (d.pagamento === PIX_FORMA && !pixAtivo()) return toast("O Pix pelo app não está disponível agora. Escolha outra forma de pagamento.");
     trava(true);
     const sub = subtotal(), taxa = taxaDe(l), desc = descontoDe(sub, l);
     const ind = indDe(sub), bv = !ind && cupomDe(l) && sub >= CUPOM_MIN, tel = d.telefone.replace(/\D/g, "");
@@ -1090,7 +1138,7 @@ document.addEventListener("submit", async (e) => {
         ...(desc ? { desconto: desc } : {}),
         ...(bv ? { cupom: { tipo: "boas-vindas", valor: CUPOM_BV, loja: CUPOM_BV / 2, plataforma: CUPOM_BV / 2 } } : {}),
         ...(ind ? { indicacao: { tipo: ind.tipo, valor: IND_VALOR, plataforma: IND_VALOR, ...(ind.ref ? { ref: ind.ref } : {}) } } : {}),
-        pagamento: d.pagamento, obs: (d.obs || "").trim(), status: "novo", createdAt: serverTimestamp(),
+        pagamento: d.pagamento, obs: (d.obs || "").trim(), status: d.pagamento === PIX_FORMA ? "aguardando-pix" : "novo", createdAt: serverTimestamp(),
         brindes: S.resgates.filter((r) => r.rid === l.id && r.status === "pendente").map((r) => ({ resgateId: r.id, nome: r.nome })),
       });
       const marca = { uid: S.user.uid, orderId: ref.id, createdAt: serverTimestamp() };
@@ -1106,7 +1154,7 @@ document.addEventListener("submit", async (e) => {
       await lote.commit();
       updateDoc(doc(db, "users", S.user.uid), { telefone: d.telefone.trim(), endereco: d.endereco.trim() }).then(() => { S.perfil.telefone = d.telefone.trim(); S.perfil.endereco = d.endereco.trim(); }).catch(() => {});
       S.cart = { rid: "", nome: "", itens: [] }; salvaCart(); fechaLoja(); S.view = "pedidos"; S.pedidoId = ref.id; render(); window.scrollTo(0, 0);
-      toast("Pedido enviado! A loja já recebeu.");
+      toast(d.pagamento === PIX_FORMA ? "Pedido criado! Falta pagar o Pix." : "Pedido enviado! A loja já recebeu.");
     } catch (er) {
       console.error(er); trava(false);
       if (desc && er && er.code === "permission-denied") { S.descNegado = true; toast("Os descontos não puderam ser aplicados (já usados neste telefone ou CPF). Toque em Fazer pedido para pedir sem desconto."); return viewSacola(); }
