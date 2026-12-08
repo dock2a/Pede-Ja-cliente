@@ -124,7 +124,12 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 3800);
 }
 const lojaPorId = (id) => S.lojas.find((l) => l.id === id);
-const freteGratis = (l) => l && (l.freteGratis === true || (l.taxaEntrega !== undefined && Number(l.taxaEntrega) === 0));
+const bairrosDe = (l) => (l && Array.isArray(l.fretePorBairro) ? l.fretePorBairro.filter((x) => x && x.b && Number.isFinite(Number(x.v))) : []);
+const freteGratis = (l) => l && (l.freteGratis === true || (!bairrosDe(l).length && l.taxaEntrega !== undefined && Number(l.taxaEntrega) === 0));
+const normB = (s) => String(s || "").trim().toLowerCase();
+let _bairro = ""; try { _bairro = localStorage.getItem("fominhass_bairro") || ""; } catch (e) {}
+const bairroSel = (l) => bairrosDe(l).find((x) => normB(x.b) === normB(_bairro)) || null;
+const freteTxt = (l) => { const b = bairrosDe(l); if (freteGratis(l)) return "Frete grátis"; if (!b.length) return money(l.taxaEntrega); const m = Math.min(...b.map((x) => Number(x.v))); return m === 0 ? "Frete grátis em alguns bairros" : "frete a partir de " + money(m); };
 const CUPOM_BV = 10, CUPOM_MIN = 25;
 const IND_VALOR = 5;
 const primeiroPedido = () => S.pedidosOk === true && !S.pedidos.some((p) => p.status !== "recusado");
@@ -182,7 +187,7 @@ async function cpfHash(c) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 async function reivindicaCpf(uid, c) { const h = await cpfHash(c); await setDoc(doc(db, "cpfs", h), { uid, createdAt: serverTimestamp() }); return h; }
-const taxaDe = (l) => (freteGratis(l) ? 0 : Number(l && l.taxaEntrega) || 0);
+const taxaDe = (l) => { if (freteGratis(l)) return 0; if (bairrosDe(l).length) { const b = bairroSel(l); return b ? Number(b.v) : null; } return Number(l && l.taxaEntrega) || 0; };
 const subtotal = () => S.cart.itens.reduce((s, i) => s + i.preco * i.qtd, 0);
 const qtdTotal = () => S.cart.itens.reduce((s, i) => s + i.qtd, 0);
 
@@ -562,7 +567,7 @@ function cardLoja(l, d) {
   return `<button class="loja ${l.aberto ? "" : "fech"}" data-act="loja" data-id="${esc(l.id)}">${coracao(l.id)}
     <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="col"><span class="nome">${esc(l.nome)}</span>
-      <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : l.ocupada ? "Muito movimentada" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : money(l.taxaEntrega)}</span>${!l.aberto && l.horario ? `<span class="hor">🕒 ${esc(l.horario)}</span>` : ""}
+      <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : l.ocupada ? "Muito movimentada" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : freteTxt(l)}</span>${!l.aberto && l.horario ? `<span class="hor">🕒 ${esc(l.horario)}</span>` : ""}
       ${cupomDe(l) && !indAmigoLivre() && !creditoLivre() ? `<span class="tag cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}${promo}${dist}</div></button>`;
 }
 
@@ -596,7 +601,7 @@ function viewLoja() {
     })()}</div>
     <div class="sheet-top"><div class="nome">${esc(l.nome)} ${coracao(l.id)}</div>
       <div class="meta">${l.tipo ? esc(l.tipo) + " · " : ""}${l.endereco ? esc(l.endereco) : "Peça direto da loja"}</div>
-      <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : l.ocupada ? "Muito movimentada agora" : "Fechada agora"}</span>${!l.aberto && l.horario ? `<span class="chp">🕒 ${esc(l.horario)}</span>` : ""}${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}${cupomDe(l) ? `<span class="chp cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : "Entrega " + money(l.taxaEntrega)}</span></div>
+      <div class="chips"><span class="chp ${l.aberto ? "dk" : ""}">${l.aberto ? "Aberta agora" : l.ocupada ? "Muito movimentada agora" : "Fechada agora"}</span>${!l.aberto && l.horario ? `<span class="chp">🕒 ${esc(l.horario)}</span>` : ""}${l.tempoPreparo ? `<span class="chp">${esc(l.tempoPreparo)}</span>` : ""}${cupomDe(l) ? `<span class="chp cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}<span class="chp ${freteGratis(l) ? "gr" : ""}">${freteGratis(l) ? "Frete grátis" : (bairrosDe(l).length ? freteTxt(l) : "Entrega " + money(l.taxaEntrega))}</span></div>
       <div id="pt-slot"></div><div id="content"></div></div></div><div id="cartbar"></div>`;
   refreshLoja();
 }
@@ -774,6 +779,9 @@ function viewSacola() {
         <div class="h3">Pagamento</div>
         <div class="pags">${pixOk ? pg(PIX_FORMA) : ""}${pg("Dinheiro")}${pg("Pix na entrega")}${pg("Cartão na entrega")}</div>
         <input type="hidden" name="pagamento" id="pagto-in" value="${esc(S.pagto)}">
+        ${bairrosDe(l).length ? `<div class="h3">Bairro da entrega</div>
+        <select class="inp" name="bairro" id="bairro-sel" required><option value="">Escolha o bairro</option>${bairrosDe(l).map((x) => `<option value="${esc(x.b)}" ${bairroSel(l) && normB(bairroSel(l).b) === normB(x.b) ? "selected" : ""}>${esc(x.b)}${freteGratis(l) || Number(x.v) === 0 ? " — grátis" : " — " + money(x.v)}</option>`).join("")}</select>
+        <p class="sub" style="margin-top:6px;font-size:12px">Esta loja entrega só nos bairros da lista.</p>` : ""}
         <div class="h3">Endereço de entrega</div>
         <input class="inp" name="endereco" required maxlength="140" value="${esc(S.perfil.endereco)}" placeholder="Rua, número, bairro">
         <div class="h3">Seu telefone / WhatsApp</div>
@@ -792,7 +800,7 @@ function linhasCarrinho() {
     <div class="dir"><span>${money(i.preco * i.qtd)}</span><div class="mini"><button data-act="menos" data-id="${esc(i.id)}">−</button><span>${i.qtd}</span><button data-act="mais" data-id="${esc(i.id)}">+</button></div></div></div>`;
   }).join("");
 }
-const calcHtml = (sub, taxa, linhas = [], dica = "") => `<div class="tot-l"><span>Itens</span><span>${money(sub)}</span></div><div class="tot-l" style="margin-top:6px"><span>Entrega</span><span>${taxa ? money(taxa) : "Grátis"}</span></div>${linhas.map(([t, v]) => `<div class="tot-l" style="margin-top:6px;color:#1D7A44;font-weight:600"><span>${t}</span><span>− ${money(v)}</span></div>`).join("")}${dica ? `<div class="tot-l" style="margin-top:8px;font-size:12px;color:var(--muted)"><span>${dica}</span></div>` : ""}<div class="tot-g" style="margin-top:10px"><span>Total</span><span>${money(sub + taxa - linhas.reduce((t, x) => t + x[1], 0))}</span></div>`;
+const calcHtml = (sub, taxa, linhas = [], dica = "") => `<div class="tot-l"><span>Itens</span><span>${money(sub)}</span></div><div class="tot-l" style="margin-top:6px"><span>Entrega</span><span>${taxa === null ? "Escolha o bairro" : taxa ? money(taxa) : "Grátis"}</span></div>${linhas.map(([t, v]) => `<div class="tot-l" style="margin-top:6px;color:#1D7A44;font-weight:600"><span>${t}</span><span>− ${money(v)}</span></div>`).join("")}${dica ? `<div class="tot-l" style="margin-top:8px;font-size:12px;color:var(--muted)"><span>${dica}</span></div>` : ""}<div class="tot-g" style="margin-top:10px"><span>Total</span><span>${money(sub + taxa - linhas.reduce((t, x) => t + x[1], 0))}</span></div>`;
 function attSacola() {
   const l = lojaPorId(S.cart.rid);
   if (!l || !S.cart.itens.length) { S.sacolaTela = false; return render(); }
@@ -1052,6 +1060,9 @@ document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-act]"); if (!t) return;
   const f = ações[t.dataset.act]; if (f) f(t, e);
 });
+document.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "bairro-sel") { _bairro = e.target.value; try { localStorage.setItem("fominhass_bairro", _bairro); } catch (er) {} attSacola(); }
+});
 document.addEventListener("input", (e) => {
   if (e.target && e.target.id === "busca") { S.busca = e.target.value; pintaInicio(); }
   if (e.target && e.target.id === "av-msg" && S.av) S.av.msg = e.target.value;
@@ -1125,6 +1136,7 @@ document.addEventListener("submit", async (e) => {
     if (!l || !l.aberto || !S.cart.itens.length) return toast("Essa loja não está recebendo pedidos agora.");
     if (!telefoneOk(d.telefone)) return toast("Digite um telefone válido, com DDD.");
     if (d.pagamento === PIX_FORMA && !pixAtivo()) return toast("O Pix pelo app não está disponível agora. Escolha outra forma de pagamento.");
+    if (taxaDe(l) === null) return toast("Escolha o bairro da entrega.");
     trava(true);
     const sub = subtotal(), taxa = taxaDe(l), desc = descontoDe(sub, l);
     const ind = indDe(sub), bv = !ind && cupomDe(l) && sub >= CUPOM_MIN, tel = d.telefone.replace(/\D/g, "");
@@ -1134,7 +1146,7 @@ document.addEventListener("submit", async (e) => {
       const lote = writeBatch(db);
       lote.set(ref, {
         restaurantId: l.id, clienteId: S.user.uid, clienteNome: S.perfil.usuario, clienteTelefone: d.telefone.trim(),
-        endereco: d.endereco.trim(), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa - desc,
+        endereco: d.endereco.trim(), ...(bairrosDe(l).length && bairroSel(l) ? { bairro: bairroSel(l).b } : {}), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa - desc,
         ...(desc ? { desconto: desc } : {}),
         ...(bv ? { cupom: { tipo: "boas-vindas", valor: CUPOM_BV, loja: CUPOM_BV / 2, plataforma: CUPOM_BV / 2 } } : {}),
         ...(ind ? { indicacao: { tipo: ind.tipo, valor: IND_VALOR, plataforma: IND_VALOR, ...(ind.ref ? { ref: ind.ref } : {}) } } : {}),
