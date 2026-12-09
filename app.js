@@ -188,6 +188,45 @@ async function cpfHash(c) {
 }
 async function reivindicaCpf(uid, c) { const h = await cpfHash(c); await setDoc(doc(db, "cpfs", h), { uid, createdAt: serverTimestamp() }); return h; }
 const taxaDe = (l) => { if (freteGratis(l)) return 0; if (bairrosDe(l).length) { const b = bairroSel(l); return b ? Number(b.v) : null; } return Number(l && l.taxaEntrega) || 0; };
+// ---- pedido agendado ----
+const AG_MIN = 60;
+const horOk = (l) => !!(l && Array.isArray(l.horarios) && l.horarios.length === 7 && l.horarios.some((h) => h && h.on));
+const agendaOk = (l) => !!(l && l.agendamento === true && horOk(l));
+const hmin = (s) => { const [h, m] = String(s || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+// o horário escolhido precisa estar dentro do funcionamento da loja naquele dia
+function dentroHorario(l, ms) {
+  if (!horOk(l)) return false;
+  const d = new Date(ms), dia = d.getDay(), m = d.getHours() * 60 + d.getMinutes();
+  const h = l.horarios[dia];
+  if (h && h.on) { const a = hmin(h.de), b = hmin(h.ate); if (a < b ? (m >= a && m < b) : (a > b && m >= a)) return true; }
+  const p = l.horarios[(dia + 6) % 7];
+  if (p && p.on) { const a = hmin(p.de), b = hmin(p.ate); if (a > b && m < b) return true; }
+  return false;
+}
+const funcDia = (l, dia) => { const d = new Date(); d.setDate(d.getDate() + dia); const h = l.horarios && l.horarios[d.getDay()]; return h && h.on ? `${h.de} às ${h.ate}` : null; };
+const pad2 = (n) => String(n).padStart(2, "0");
+const horaTxt = (ms) => pad2(new Date(ms).getHours()) + ":" + pad2(new Date(ms).getMinutes());
+const diaTxt = (ms) => { const h = new Date(); h.setHours(0, 0, 0, 0); const x = new Date(ms); x.setHours(0, 0, 0, 0); const diff = Math.round((x - h) / 86400000); return (diff === 0 ? "hoje" : diff === 1 ? "amanhã" : new Date(ms).toLocaleDateString("pt-BR")) + " às " + horaTxt(ms); };
+function slotsAg(l, dia) {
+  const now = Date.now(), min = now + AG_MIN * 60000, out = [];
+  const base = new Date(); base.setHours(0, 0, 0, 0); base.setDate(base.getDate() + dia);
+  for (let m = 0; m < 1440; m += 15) { const t = base.getTime() + m * 60000; if (t >= min && t <= now + 48 * 3600000 && dentroHorario(l, t)) out.push(t); }
+  return out;
+}
+const querAgendar = (l) => agendaOk(l) && S.quando === "agendar";
+const podePedir = (l) => !!(l && (l.aberto || querAgendar(l)));
+const rotuloBotao = (l) => !l.aberto && !querAgendar(l) ? (l.ocupada ? "Loja movimentada" : "Loja fechada") : (querAgendar(l) ? "Agendar pedido" : "Fazer pedido") + (S.pagto === PIX_FORMA ? " e pagar com Pix" : "");
+const optsHora = (l) => { const o = slotsAg(l, S.agDia || 0); return `<option value="">${o.length ? "Escolha o horário" : "Sem horários disponíveis neste dia"}</option>` + o.map((t) => `<option value="${t}" ${Number(S.agMs) === t ? "selected" : ""}>${horaTxt(t)}</option>`).join(""); };
+function blocoQuando(l) {
+  const q = querAgendar(l), dia = S.agDia || 0;
+  return `<div class="h3">Quando você quer?</div>
+        <div class="pags"><button type="button" class="pg ${q ? "" : "on"}" data-act="quando" data-v="agora">Agora</button><button type="button" class="pg ${q ? "on" : ""}" data-act="quando" data-v="agendar">📅 Agendar</button></div>
+        <div id="ag-box" style="display:${q ? "block" : "none"};margin-top:8px">
+          <div class="pags"><button type="button" class="pg ${dia === 0 ? "on" : ""}" data-act="agdia" data-v="0">Hoje</button><button type="button" class="pg ${dia === 1 ? "on" : ""}" data-act="agdia" data-v="1">Amanhã</button></div>
+          <p id="ag-func" class="sub" style="margin:8px 0 0;font-size:13px">${funcDia(l, dia) ? "Funcionamento neste dia: " + funcDia(l, dia) : "A loja não abre neste dia."}</p>
+          <select class="inp" id="ag-hora" name="agHora" style="margin-top:8px">${optsHora(l)}</select>
+          <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">A loja começa a preparar perto do horário escolhido. Só dá para agendar dentro do horário de funcionamento da loja, com pelo menos 1 hora de antecedência.</p></div>`;
+}
 const subtotal = () => S.cart.itens.reduce((s, i) => s + i.preco * i.qtd, 0);
 const qtdTotal = () => S.cart.itens.reduce((s, i) => s + i.qtd, 0);
 
@@ -520,6 +559,7 @@ function pintaInicio() {
     if (ped) {
       const lj = lojaPorId(ped.restaurantId), nm = lj ? lj.nome : "a loja";
       const msg = { novo: ["📨", "Pedido enviado!", `Esperando ${nm} aceitar`], preparo: ["🍳", "Estão preparando", `${nm} está fazendo o seu pedido`], pronto: ["✅", "Pedido pronto!", "Esperando sair para entrega"], saiu: ["🛵", "Saiu para entrega!", "Seu pedido está a caminho"], "aguardando-pix": ["💸", "Falta pagar o Pix", "Toque para pagar e liberar o pedido"] }[ped.status];
+      if (ped.status === "novo" && Number(ped.agendadoPara) > Date.now()) msg[0] = "📅", msg[1] = "Pedido agendado", msg[2] = `Para ${diaTxt(Number(ped.agendadoPara))}`;
       at.innerHTML = `<button class="ativo m-${esc(ped.status)}" data-act="pedido" data-id="${esc(ped.id)}"><img src="mascote.png" alt="" class="mm"><span class="tx"><b>${msg[0]} ${msg[1]}</b><small>${esc(msg[2])}</small></span><span class="go">Acompanhar</span></button>`;
     } else at.innerHTML = "";
   }
@@ -690,12 +730,12 @@ function viewPontos() {
 function viewProduto() {
   const l = lojaPorId(S.lojaId), p = S.produtos.find((x) => x.id === S.prodId);
   if (!l || !p) { S.prodId = null; return render(); }
-  const ok = p.disponivel !== false && l.aberto;
+  const ok = p.disponivel !== false && (l.aberto || agendaOk(l));
   app.innerHTML = `<div class="foto-g"><button class="voltar" data-act="voltar" aria-label="Voltar">${ICON.back}</button>${typeof p.foto === "string" && p.foto.startsWith("data:image/") ? `<img src="${esc(p.foto)}" alt="">` : "🍽️"}</div>
     <div class="sheet-top prd"><div class="lin"><div class="pnome">${esc(p.nome)}</div><div class="ppreco">${money(p.preco)}</div></div>
       ${p.combo && Array.isArray(p.itens) && p.itens.length ? `<div class="pdesc"><b style="color:var(--navy)">🔥 O combo inclui:</b><br>${p.itens.map((i) => `${esc(i.qtd)}x ${esc(i.nome)}`).join("<br>")}${Number(p.precoNormal) > Number(p.preco) ? `<br><br>Separado: <s>${money(p.precoNormal)}</s> · No combo: <b style="color:var(--navy)">${money(p.preco)}</b>` : ""}</div>` : p.descricao ? `<div class="pdesc">${esc(p.descricao)}</div>` : ""}
       <div class="meta">${esc(l.nome)}</div>
-      ${p.disponivel === false ? `<span class="esg">Esgotado hoje</span>` : !l.aberto ? `<span class="esg">${l.ocupada ? "Loja movimentada agora" : "Loja fechada agora"}</span>` : ""}</div>
+      ${p.disponivel === false ? `<span class="esg">Esgotado hoje</span>` : !l.aberto ? `<span class="esg">${agendaOk(l) ? "Só agendado" : l.ocupada ? "Loja movimentada agora" : "Loja fechada agora"}</span>` : ""}</div>
     <div class="rodape"><div class="step"><button data-act="pmenos" aria-label="Menos">−</button><span id="qp">${S.qtdProd}</span><button data-act="pmais" aria-label="Mais">+</button></div>
       <button class="btn-add" data-act="padd" ${ok ? "" : "disabled"}><span>Adicionar</span><span id="qtot">${money((Number(p.preco) || 0) * S.qtdProd)}</span></button></div>`;
 }
@@ -743,7 +783,7 @@ function blocoPix(p) {
 
 // ---------- sacola ----------
 function addItem(p, l, n = 1) {
-  if (S.cart.rid !== l.id) S.cart = { rid: l.id, nome: l.nome, itens: [] };
+  if (S.cart.rid !== l.id) { S.cart = { rid: l.id, nome: l.nome, itens: [] }; S.quando = "agora"; S.agMs = null; S.agDia = 0; }
   const ex = S.cart.itens.find((i) => i.id === p.id);
   if (ex) ex.qtd += n; else S.cart.itens.push({ id: p.id, nome: p.nome, preco: Number(p.preco) || 0, qtd: n, foto: "" });
   salvaCart();
@@ -776,6 +816,7 @@ function viewSacola() {
     <div class="page"><p class="sub" style="margin-top:6px">${esc(l.nome)}</p>
       <div id="cart-itens">${linhasCarrinho()}</div>
       <form id="f-pedido">
+        ${agendaOk(l) ? blocoQuando(l) : ""}
         <div class="h3">Pagamento</div>
         <div class="pags">${pixOk ? pg(PIX_FORMA) : ""}${pg("Dinheiro")}${pg("Pix na entrega")}${pg("Cartão na entrega")}</div>
         <input type="hidden" name="pagamento" id="pagto-in" value="${esc(S.pagto)}">
@@ -790,8 +831,8 @@ function viewSacola() {
         <textarea class="inp" name="obs" maxlength="200" placeholder="Ex.: sem cebola"></textarea>
       </form>
       <div class="card" id="cart-calc" style="margin-top:18px">${calcHtml(subtotal(), taxaDe(l), descLinhas(subtotal(), l), dicaCupom(subtotal(), l))}</div>
-      ${l.aberto ? "" : `<div class="err">${l.ocupada ? "A loja está com muitos pedidos agora. Tente de novo daqui a pouco." : "A loja está fechada agora. Você só consegue pedir quando ela abrir."}</div>`}</div>
-    <div class="rodape"><button class="btn-add" type="submit" form="f-pedido" ${l.aberto ? "" : "disabled"}><span>${l.aberto ? (S.pagto === PIX_FORMA ? "Fazer pedido e pagar com Pix" : "Fazer pedido") : l.ocupada ? "Loja movimentada" : "Loja fechada"}</span><span id="rod-tot">${money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l))}</span></button></div>`;
+      <div id="err-fechada" style="display:${podePedir(l) ? "none" : "block"}">${l.aberto ? "" : `<div class="err">${l.ocupada ? "A loja está com muitos pedidos agora. Tente de novo daqui a pouco." : "A loja está fechada agora. Você só consegue pedir quando ela abrir."}${agendaOk(l) ? " Mas você pode agendar o pedido para mais tarde." : ""}</div>`}</div></div>
+    <div class="rodape"><button class="btn-add" type="submit" form="f-pedido" ${podePedir(l) ? "" : "disabled"}><span>${rotuloBotao(l)}</span><span id="rod-tot">${money(subtotal() + taxaDe(l) - descontoDe(subtotal(), l))}</span></button></div>`;
 }
 function linhasCarrinho() {
   return S.cart.itens.map((i) => {
@@ -846,7 +887,7 @@ function viewPedido(soAtualiza) {
   const aguardaPix = p.status === "aguardando-pix";
   const etapas = [
     ["Pedido enviado", hora(millis(p.createdAt))],
-    ["Pedido aceito", p.status === "novo" || aguardaPix ? (aguardaPix ? "Depois do pagamento" : "Aguardando a loja aceitar") : "A loja aceitou o seu pedido"],
+    ["Pedido aceito", p.status === "novo" || aguardaPix ? (aguardaPix ? "Depois do pagamento" : p.agendadoPara ? "A loja aceita perto das " + horaTxt(Number(p.agendadoPara)) : "Aguardando a loja aceitar") : "A loja aceitou o seu pedido"],
     [p.status === "pronto" ? "Pronto" : "Em preparo", p.status === "pronto" ? "Seu pedido está pronto, aguardando o entregador" : "Estamos preparando o seu pedido"],
     ["Saiu para entrega", p.status === "saiu" ? "O entregador está a caminho" : ""],
     ["Entregue", p.status === "entregue" ? "Bom apetite!" : ""],
@@ -863,6 +904,7 @@ function viewPedido(soAtualiza) {
     <div class="page"><div class="cartao-st ${rec ? "rec" : ""}"><span class="a">Pedido #${esc(p.id.slice(-5).toUpperCase())} · ${esc(l ? l.nome : "Loja")}</span><span class="b">${({ novo: "📨 ", "aguardando-pix": "💸 ", preparo: "🍳 ", pronto: "✅ ", saiu: "🛵 ", entregue: "🎉 " })[p.status] || ""}${esc(nomeSt)}</span>
       <span class="c">${rec ? (p.pixConfirmadoEm ? "A loja não pôde atender este pedido. O Fominhass vai devolver o seu Pix." : "A loja não pôde atender este pedido. Tente outra loja ou fale com ela.") : aguardaPix ? "Pague " + money(p.total) + " no Pix para a loja receber" : p.status === "entregue" ? "Pedido entregue" : l && l.tempoPreparo ? "Previsão de entrega: " + esc(l.tempoPreparo) : "Total " + money(p.total)}</span>
       <svg class="mm m-${esc(p.status)}" viewBox="0 0 120 120" aria-hidden="true"><image href="mascote.png" x="24" y="10" width="72" height="90"/></svg></div>
+      ${p.agendadoPara && ["novo", "aguardando-pix"].includes(p.status) && !rec ? `<div class="card sand" style="margin-top:12px"><div class="col"><b>📅 Pedido agendado</b><span>Para ${esc(diaTxt(Number(p.agendadoPara)))}. A loja começa a preparar perto do horário.</span></div></div>` : ""}
       ${blocoPix(p)}
       ${rec ? "" : `<div class="tl">${tl}</div>`}
       ${blocoAvaliar(p, l)}
@@ -1022,7 +1064,21 @@ const ações = {
   pagto: (t) => {
     S.pagto = t.dataset.v; const h = document.getElementById("pagto-in"); if (h) h.value = S.pagto;
     document.querySelectorAll(".pg").forEach((b) => b.classList.toggle("on", b.dataset.v === S.pagto));
-    const bt = document.querySelector(".rodape .btn-add span"); if (bt && bt.id !== "rod-tot" && /pedido/i.test(bt.textContent)) bt.textContent = S.pagto === PIX_FORMA ? "Fazer pedido e pagar com Pix" : "Fazer pedido";
+    const l = lojaPorId(S.cart.rid), bt = document.querySelector(".rodape .btn-add span"); if (l && bt && bt.id !== "rod-tot" && podePedir(l)) bt.textContent = rotuloBotao(l);
+  },
+  quando: (t) => {
+    const l = lojaPorId(S.cart.rid); if (!l) return;
+    S.quando = t.dataset.v === "agendar" ? "agendar" : "agora";
+    document.querySelectorAll('[data-act=quando]').forEach((b) => b.classList.toggle("on", b.dataset.v === S.quando));
+    const box = document.getElementById("ag-box"); if (box) box.style.display = S.quando === "agendar" ? "block" : "none";
+    const er = document.getElementById("err-fechada"); if (er) er.style.display = podePedir(l) ? "none" : "block";
+    const bb = document.querySelector(".rodape .btn-add"); if (bb) { bb.disabled = !podePedir(l); const sp = bb.querySelector("span"); if (sp) sp.textContent = rotuloBotao(l); }
+  },
+  agdia: (t) => {
+    S.agDia = t.dataset.v === "1" ? 1 : 0; S.agMs = null;
+    document.querySelectorAll('[data-act=agdia]').forEach((b) => b.classList.toggle("on", +b.dataset.v === S.agDia));
+    const l = lojaPorId(S.cart.rid), s = document.getElementById("ag-hora"); if (l && s) s.innerHTML = optsHora(l);
+    const f = document.getElementById("ag-func"); if (l && f) f.textContent = funcDia(l, S.agDia) ? "Funcionamento neste dia: " + funcDia(l, S.agDia) : "A loja não abre neste dia.";
   },
   "copiar-pix": async (t) => {
     const cod = t.dataset.cod || "";
@@ -1061,6 +1117,7 @@ document.addEventListener("click", (e) => {
   const f = ações[t.dataset.act]; if (f) f(t, e);
 });
 document.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "ag-hora") S.agMs = e.target.value ? Number(e.target.value) : null;
   if (e.target && e.target.id === "bairro-sel") { _bairro = e.target.value; try { localStorage.setItem("fominhass_bairro", _bairro); } catch (er) {} attSacola(); }
 });
 document.addEventListener("input", (e) => {
@@ -1133,7 +1190,13 @@ document.addEventListener("submit", async (e) => {
     catch (er) { console.error(er); toast("Não consegui salvar."); trava(false); }
   } else if (f.id === "f-pedido") {
     const l = lojaPorId(S.cart.rid);
-    if (!l || !l.aberto || !S.cart.itens.length) return toast("Essa loja não está recebendo pedidos agora.");
+    if (!l || !podePedir(l) || !S.cart.itens.length) return toast("Essa loja não está recebendo pedidos agora.");
+    let agMs = null;
+    if (querAgendar(l)) {
+      agMs = Number(d.agHora);
+      if (!Number.isFinite(agMs) || agMs < Date.now() + (AG_MIN - 1) * 60000 || agMs > Date.now() + 49 * 3600000) return toast("Escolha o dia e o horário do pedido agendado.");
+      if (!dentroHorario(l, agMs)) return toast("Esse horário está fora do funcionamento da loja. Escolha outro.");
+    }
     if (!telefoneOk(d.telefone)) return toast("Digite um telefone válido, com DDD.");
     if (d.pagamento === PIX_FORMA && !pixAtivo()) return toast("O Pix pelo app não está disponível agora. Escolha outra forma de pagamento.");
     if (taxaDe(l) === null) return toast("Escolha o bairro da entrega.");
@@ -1146,7 +1209,7 @@ document.addEventListener("submit", async (e) => {
       const lote = writeBatch(db);
       lote.set(ref, {
         restaurantId: l.id, clienteId: S.user.uid, clienteNome: S.perfil.usuario, clienteTelefone: d.telefone.trim(),
-        endereco: d.endereco.trim(), ...(bairrosDe(l).length && bairroSel(l) ? { bairro: bairroSel(l).b } : {}), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa - desc,
+        endereco: d.endereco.trim(), ...(bairrosDe(l).length && bairroSel(l) ? { bairro: bairroSel(l).b } : {}), ...(agMs ? { agendadoPara: agMs } : {}), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa - desc,
         ...(desc ? { desconto: desc } : {}),
         ...(bv ? { cupom: { tipo: "boas-vindas", valor: CUPOM_BV, loja: CUPOM_BV / 2, plataforma: CUPOM_BV / 2 } } : {}),
         ...(ind ? { indicacao: { tipo: ind.tipo, valor: IND_VALOR, plataforma: IND_VALOR, ...(ind.ref ? { ref: ind.ref } : {}) } } : {}),
@@ -1165,6 +1228,7 @@ document.addEventListener("submit", async (e) => {
       if (ind && ind.tipo === "credito") lote.set(doc(db, "usosIndicacao", ind.ref), marca);
       await lote.commit();
       updateDoc(doc(db, "users", S.user.uid), { telefone: d.telefone.trim(), endereco: d.endereco.trim() }).then(() => { S.perfil.telefone = d.telefone.trim(); S.perfil.endereco = d.endereco.trim(); }).catch(() => {});
+      S.quando = "agora"; S.agMs = null; S.agDia = 0;
       S.cart = { rid: "", nome: "", itens: [] }; salvaCart(); fechaLoja(); S.view = "pedidos"; S.pedidoId = ref.id; render(); window.scrollTo(0, 0);
       toast(d.pagamento === PIX_FORMA ? "Pedido criado! Falta pagar o Pix." : "Pedido enviado! A loja já recebeu.");
     } catch (er) {
