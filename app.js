@@ -148,7 +148,12 @@ const indDe = (sub) => {
   if (indAmigoLivre()) return { tipo: "amigo", valor: IND_VALOR };
   const c = creditoLivre(); return c ? { tipo: "credito", valor: IND_VALOR, ref: c.id } : null;
 };
+const retornoAtivo = (l) => (S.retornos || []).find((x) => l && x.rid === l.id && x.usado !== true && Number(x.expiraEm) > Date.now()) || null;
+const retornoDe = (l, sub) => { const x = retornoAtivo(l); return x && sub >= Math.max(CUPOM_MIN, Number(x.minimo) || 0) ? x : null; };
+const dataCurta = (ms) => new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 const descLinhas = (sub, l) => {
+  const rt = retornoDe(l, sub);   // cupom da loja (saudade) tem prioridade: a loja é quem paga
+  if (rt) return [["🎁 Cupom da loja para você", Number(rt.valor)]];
   const ind = indDe(sub);   // só 1 desconto por pedido: a indicação tem prioridade
   if (ind) return [[ind.tipo === "amigo" ? "🤝 Desconto de indicação" : "🤝 Crédito por amigo indicado", ind.valor]];
   if (cupomDe(l) && sub >= CUPOM_MIN) return [["🎟 Cupom de boas-vindas", CUPOM_BV]];
@@ -356,6 +361,7 @@ function ligar(uid) {
   }, falha));
   S.unsubs.push(onSnapshot(doc(db, "indicacoes", uid), (s) => { S.indMinha = s.exists() ? s.data() : null; S.indOk = true; refresh(); }, () => { S.indOk = true; }));
   S.unsubs.push(onSnapshot(query(collection(db, "indicacoes"), where("de", "==", uid)), (s) => { S.indCred = s.docs.map((d) => ({ id: d.id, ...d.data() })); refresh(true); }, () => {}));
+  S.unsubs.push(onSnapshot(query(collection(db, "retornos"), where("cid", "==", uid)), (s) => { S.retornos = s.docs.map((d) => ({ id: d.id, ...d.data() })); refresh(true); }, () => {}));
   S.unsubs.push(onSnapshot(query(collection(db, "usosIndicacao"), where("uid", "==", uid)), (s) => { S.indUsos = s.docs.map((d) => d.id); refresh(true); }, () => {}));
   S.unsubs.push(onSnapshot(query(collection(db, "orders"), where("clienteId", "==", uid)), (s) => {
     S.pedidos = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => millis(b.createdAt) - millis(a.createdAt));
@@ -608,7 +614,7 @@ function cardLoja(l, d) {
     <div class="loja-av">${l.logo && String(l.logo).startsWith("data:image/") ? `<img src="${esc(l.logo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:16px">` : esc(String(l.nome || "?").trim().charAt(0).toUpperCase())}</div>
     <div class="col"><span class="nome">${esc(l.nome)}</span>
       <span class="meta"><i class="luz ${l.aberto ? "v" : "r"}"></i>${l.aberto ? "Aberta" : l.ocupada ? "Muito movimentada" : "Fechada"}${l.tipo ? " · " + esc(l.tipo) : ""}${l.tempoPreparo ? " · " + esc(l.tempoPreparo) : ""} · ${freteGratis(l) ? `<b class="fgv">Frete grátis</b>` : freteTxt(l)}</span>${!l.aberto && l.horario ? `<span class="hor">🕒 ${esc(l.horario)}</span>` : ""}
-      ${cupomDe(l) && !indAmigoLivre() && !creditoLivre() ? `<span class="tag cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}${promo}${dist}</div></button>`;
+      ${retornoAtivo(l) ? `<span class="tag cp">🎁 ${money(Number(retornoAtivo(l).valor))} de desconto para você · até ${dataCurta(Number(retornoAtivo(l).expiraEm))}</span>` : ""}${cupomDe(l) && !indAmigoLivre() && !creditoLivre() ? `<span class="tag cp">🎟 R$ ${CUPOM_BV} no 1º pedido · mín. R$ ${CUPOM_MIN}</span>` : ""}${promo}${dist}</div></button>`;
 }
 
 // ---------- loja ----------
@@ -684,7 +690,8 @@ function refreshLoja() {
     const itens = S.produtos.filter((p) => !p.combo && norm(p.categoria || "Outros") === norm(k)).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
     return `<div class="cat" id="cat-${i}" style="margin-top:18px;scroll-margin-top:80px">${esc(k)}</div>${itens.map((p) => cardProd(p)).join("")}`;
   }).join("");
-  c.innerHTML = bannerCombos + (l.aberto ? "" : `<div class="card sand"><div class="col"><b>${l.ocupada ? "Loja muito movimentada agora" : "Loja fechada agora"}</b><span style="font-size:13px;color:var(--muted)">${l.ocupada ? "Ela está com muitos pedidos e parou de receber por um tempinho. Volte daqui a pouco!" : "Você pode ver o cardápio, mas só consegue pedir quando ela abrir."}</span></div></div>`)
+  const bannerRt = retornoAtivo(l) ? `<div class="card sand" style="margin-bottom:10px"><div class="col"><b>🎁 Sentimos sua falta!</b><span style="font-size:13px">${esc(l.nome)} te deu ${money(Number(retornoAtivo(l).valor))} de desconto no próximo pedido (mínimo R$ ${Math.max(CUPOM_MIN, Number(retornoAtivo(l).minimo) || 0)}). Vale até ${dataCurta(Number(retornoAtivo(l).expiraEm))}. O desconto entra sozinho na sacola.</span></div></div>` : "";
+  c.innerHTML = bannerRt + bannerCombos + (l.aberto ? "" : `<div class="card sand"><div class="col"><b>${l.ocupada ? "Loja muito movimentada agora" : "Loja fechada agora"}</b><span style="font-size:13px;color:var(--muted)">${l.ocupada ? "Ela está com muitos pedidos e parou de receber por um tempinho. Volte daqui a pouco!" : "Você pode ver o cardápio, mas só consegue pedir quando ela abrir."}</span></div></div>`)
     + abas + secoes + (cats.length ? `<div style="height:70vh" aria-hidden="true"></div>` : "")
     + (cats.length || combos.length ? "" : `<div class="empty">Esta loja ainda não tem itens no cardápio.</div>`);
   pintaAbas();
@@ -1202,7 +1209,7 @@ document.addEventListener("submit", async (e) => {
     if (taxaDe(l) === null) return toast("Escolha o bairro da entrega.");
     trava(true);
     const sub = subtotal(), taxa = taxaDe(l), desc = descontoDe(sub, l);
-    const ind = indDe(sub), bv = !ind && cupomDe(l) && sub >= CUPOM_MIN, tel = d.telefone.replace(/\D/g, "");
+    const rt = retornoDe(l, sub), ind = rt ? null : indDe(sub), bv = !rt && !ind && cupomDe(l) && sub >= CUPOM_MIN, tel = d.telefone.replace(/\D/g, "");
     const itens = S.cart.itens.map((i) => ({ produtoId: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco }));
     try {
       const ref = doc(collection(db, "orders"));
@@ -1211,6 +1218,7 @@ document.addEventListener("submit", async (e) => {
         restaurantId: l.id, clienteId: S.user.uid, clienteNome: S.perfil.usuario, clienteTelefone: d.telefone.trim(),
         endereco: d.endereco.trim(), ...(bairrosDe(l).length && bairroSel(l) ? { bairro: bairroSel(l).b } : {}), ...(agMs ? { agendadoPara: agMs } : {}), itens, subtotal: sub, taxaEntrega: taxa, total: sub + taxa - desc,
         ...(desc ? { desconto: desc } : {}),
+        ...(rt ? { retorno: { id: rt.id, valor: Number(rt.valor), loja: Number(rt.valor) } } : {}),
         ...(bv ? { cupom: { tipo: "boas-vindas", valor: CUPOM_BV, loja: CUPOM_BV / 2, plataforma: CUPOM_BV / 2 } } : {}),
         ...(ind ? { indicacao: { tipo: ind.tipo, valor: IND_VALOR, plataforma: IND_VALOR, ...(ind.ref ? { ref: ind.ref } : {}) } } : {}),
         pagamento: d.pagamento, obs: (d.obs || "").trim(), status: d.pagamento === PIX_FORMA ? "aguardando-pix" : "novo", createdAt: serverTimestamp(),
@@ -1226,6 +1234,7 @@ document.addEventListener("submit", async (e) => {
         lote.set(doc(db, "cupons", "indtel_" + tel), marca);
       }
       if (ind && ind.tipo === "credito") lote.set(doc(db, "usosIndicacao", ind.ref), marca);
+      if (rt) lote.update(doc(db, "retornos", rt.id), { usado: true, orderId: ref.id });
       await lote.commit();
       updateDoc(doc(db, "users", S.user.uid), { telefone: d.telefone.trim(), endereco: d.endereco.trim() }).then(() => { S.perfil.telefone = d.telefone.trim(); S.perfil.endereco = d.endereco.trim(); }).catch(() => {});
       S.quando = "agora"; S.agMs = null; S.agDia = 0;
